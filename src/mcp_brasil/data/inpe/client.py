@@ -124,9 +124,7 @@ def _resolve_bioma_key(bioma: str | None) -> str:
     }
     if norm in aliases:
         return aliases[norm]
-    raise ValueError(
-        f"Bioma desconhecido: '{bioma}'. Biomas válidos: {', '.join(BIOMAS.keys())}."
-    )
+    raise ValueError(f"Bioma desconhecido: '{bioma}'. Biomas válidos: {', '.join(BIOMAS.keys())}.")
 
 
 def _decode_csv_payload(raw: bytes) -> str:
@@ -237,10 +235,12 @@ def parse_focos_csv(
     data_fim: str | None = None,
     satelite: str | None = None,
     limite: int = DEFAULT_LIMIT,
+    default_satelite: str = "",
 ) -> list[FocoQueimada]:
     """Parse INPE Queimadas CSV text in memory with streaming filters and early exit.
 
-    Supports both UTF-8 and latin-1 decoded CSVs exported by dataserver-coids.inpe.br.
+    Supports both daily/monthly CSVs (``id``, ``data_hora_gmt``, ``satelite``) and
+    annual reference-satellite CSVs (``id_bdq``/``foco_id``, ``data_pas``).
     """
     if not csv_text.strip():
         return []
@@ -264,11 +264,13 @@ def parse_focos_csv(
         if target_uf and uf != target_uf and raw_estado_id != target_ibge:
             continue
 
-        row_sat = (row.get("satelite") or "").strip()
+        row_sat = (row.get("satelite") or default_satelite).strip()
         if target_sat and target_sat not in row_sat.upper():
             continue
 
-        data_hora = (row.get("data_hora_gmt") or row.get("data_hora") or "").strip()
+        data_hora = (
+            row.get("data_hora_gmt") or row.get("data_hora") or row.get("data_pas") or ""
+        ).strip()
         row_date = data_hora[:10]
         if data_inicio and row_date and row_date < data_inicio:
             continue
@@ -280,7 +282,7 @@ def parse_focos_csv(
 
         focos.append(
             FocoQueimada(
-                id=(row.get("id") or "").strip(),
+                id=(row.get("id") or row.get("foco_id") or row.get("id_bdq") or "").strip(),
                 latitude=lat_val if lat_val is not None else 0.0,
                 longitude=lon_val if lon_val is not None else 0.0,
                 data_hora=data_hora,
@@ -338,7 +340,8 @@ async def buscar_focos(
         limite: Maximum number of results (1..200).
     """
     cap = max(1, min(limite, MAX_LIMIT))
-    _, candidate_groups = _select_queimadas_sources(data_inicio, data_fim)
+    granularity, candidate_groups = _select_queimadas_sources(data_inicio, data_fim)
+    default_sat = "AQUA_M-T" if granularity == "anual" else ""
 
     focos: list[FocoQueimada] = []
     any_downloaded = False
@@ -360,6 +363,7 @@ async def buscar_focos(
                 data_fim=data_fim,
                 satelite=satelite,
                 limite=remaining,
+                default_satelite=default_sat,
             )
         )
 
@@ -422,7 +426,19 @@ async def buscar_alertas_deter(
     if clauses:
         params["CQL_FILTER"] = " AND ".join(clauses)
 
-    data: dict[str, Any] = await http_get(wfs_url, params=params, timeout=CSV_TIMEOUT_SECONDS)
+    try:
+        data: dict[str, Any] = await http_get(wfs_url, params=params, timeout=CSV_TIMEOUT_SECONDS)
+    except HttpClientError as exc:
+        if "HTTP 400" not in str(exc) or "propertyName" not in params:
+            raise
+        # Workspaces como Pantanal, Caatinga e Mata Atlântica retornam HTTP 400
+        # no GeoServer quando propertyName exclui a geometria na projeção GeoJSON.
+        logger.debug(
+            "TerraBrasilis WFS %s rejeitou propertyName (HTTP 400); tentando sem propertyName",
+            workspace,
+        )
+        fallback_params = {k: v for k, v in params.items() if k != "propertyName"}
+        data = await http_get(wfs_url, params=fallback_params, timeout=CSV_TIMEOUT_SECONDS)
     features: list[dict[str, Any]] = data.get("features", []) if isinstance(data, dict) else []
     bioma_label = BIOMAS[bioma_key]
 
@@ -497,7 +513,19 @@ async def buscar_dados_prodes(
     if clauses:
         params["CQL_FILTER"] = " AND ".join(clauses)
 
-    data: dict[str, Any] = await http_get(wfs_url, params=params, timeout=CSV_TIMEOUT_SECONDS)
+    try:
+        data: dict[str, Any] = await http_get(wfs_url, params=params, timeout=CSV_TIMEOUT_SECONDS)
+    except HttpClientError as exc:
+        if "HTTP 400" not in str(exc) or "propertyName" not in params:
+            raise
+        # Workspaces como Pantanal, Caatinga e Mata Atlântica retornam HTTP 400
+        # no GeoServer quando propertyName exclui a geometria na projeção GeoJSON.
+        logger.debug(
+            "TerraBrasilis WFS %s rejeitou propertyName (HTTP 400); tentando sem propertyName",
+            workspace,
+        )
+        fallback_params = {k: v for k, v in params.items() if k != "propertyName"}
+        data = await http_get(wfs_url, params=fallback_params, timeout=CSV_TIMEOUT_SECONDS)
     features: list[dict[str, Any]] = data.get("features", []) if isinstance(data, dict) else []
     bioma_label = BIOMAS[bioma_key]
 

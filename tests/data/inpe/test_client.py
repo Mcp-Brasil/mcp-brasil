@@ -236,6 +236,70 @@ class TestBuscarDadosProdes:
         req_url = str(route.calls[0].request.url)
         assert "year%3D2023" in req_url or "year=2023" in req_url
 
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_falls_back_without_property_name_on_http_400(self) -> None:
+        wfs_url = f"{TERRABRASILIS_GEOSERVER}/prodes-pantanal-nb/wfs"
+        route = respx.get(wfs_url).mock(
+            side_effect=[
+                httpx.Response(
+                    400, text="<ows:ExceptionReport>ArrayIndexOutOfBounds</ows:ExceptionReport>"
+                ),
+                httpx.Response(
+                    200,
+                    json={
+                        "type": "FeatureCollection",
+                        "features": [
+                            {
+                                "id": "yearly_deforestation.1",
+                                "properties": {
+                                    "state": "MATO GROSSO DO SUL",
+                                    "year": 2023,
+                                    "area_km": 4.25,
+                                    "class_name": "d2023",
+                                    "satellite": "Landsat8",
+                                },
+                            }
+                        ],
+                    },
+                ),
+            ]
+        )
+
+        result = await client.buscar_dados_prodes(bioma="pantanal", estado="MS", ano=2023)
+
+        assert route.call_count == 2
+        assert "propertyName" in str(route.calls[0].request.url)
+        assert "propertyName" not in str(route.calls[1].request.url)
+        assert len(result) == 1
+        assert result[0].estado == "MS"
+        assert result[0].bioma == "Pantanal"
+        assert result[0].area_km2 == 4.25
+
+
+class TestParseFocosAnualCsv:
+    def test_parses_annual_schema_with_data_pas_and_default_satelite(self) -> None:
+        annual_csv = (
+            "id_bdq,foco_id,lat,lon,data_pas,pais,estado,municipio,bioma\n"
+            "1666218617,fad5577f-02dc-3339-807e-5828b10f4ef4,-15.89,-38.89,"
+            "2024-01-02 17:04:00,Brasil,BAHIA,BELMONTE,Mata Atlântica\n"
+            "1666218597,178ca94b-abf3-30d0-893a-4f2263fcbb11,-12.55,-51.95,"
+            "2024-05-10 17:06:00,Brasil,MATO GROSSO,RIBEIRÃO CASCALHEIRA,Amazônia\n"
+        )
+        focos = client.parse_focos_csv(
+            annual_csv,
+            estado="MT",
+            data_inicio="2024-02-01",
+            data_fim="2024-06-01",
+            satelite="AQUA_M-T",
+            default_satelite="AQUA_M-T",
+        )
+        assert len(focos) == 1
+        assert focos[0].id == "178ca94b-abf3-30d0-893a-4f2263fcbb11"
+        assert focos[0].data_hora == "2024-05-10 17:06:00"
+        assert focos[0].satelite == "AQUA_M-T"
+        assert focos[0].estado == "MT"
+
 
 # ---------------------------------------------------------------------------
 # listar_satelites
@@ -255,7 +319,7 @@ class TestListarSatelites:
                     "precipitacao,risco_fogo,bioma,frp\n"
                     "1,-5.0,-50.0,2026-11-24 00:00:00,SAT-NOVO-99,PORTEL,PARÁ,Brasil,"
                     "1505809,15,33,,,,Amazônia,10.0\n"
-                ).encode("utf-8"),
+                ).encode(),
             )
         )
         result = await client.listar_satelites()

@@ -79,6 +79,10 @@ CANARY_URLS: dict[str, str] = {
     "ibge": "https://servicodados.ibge.gov.br/api/v1/localidades/estados",
     "tabua_mares": "https://tabuamare.api.br/api/v2/states",
     "brasilapi": "https://brasilapi.com.br/api/banks/v1",
+    "inpe": (
+        "https://terrabrasilis.dpi.inpe.br/geoserver/deter-amz/wfs"
+        "?service=WFS&version=2.0.0&request=GetCapabilities"
+    ),
 }
 
 

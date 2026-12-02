@@ -6,7 +6,12 @@ import httpx
 import pytest
 import respx
 
-from mcp_brasil._shared.http_client import create_client, http_get
+from mcp_brasil._shared.http_client import (
+    create_client,
+    http_get,
+    http_get_bytes,
+    http_get_text,
+)
 from mcp_brasil.exceptions import HttpClientError
 
 
@@ -128,3 +133,29 @@ class TestHttpGet:
         )
         with pytest.raises(HttpClientError, match="HTTP 500"):
             await http_get("https://api.example.com/once", max_retries=0)
+
+
+class TestHttpGetBytesAndText:
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_http_get_bytes_returns_raw_content(self) -> None:
+        respx.get("https://api.example.com/file.zip").mock(
+            return_value=httpx.Response(200, content=b"PK\x03\x04dummy")
+        )
+        data = await http_get_bytes("https://api.example.com/file.zip")
+        assert data == b"PK\x03\x04dummy"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_http_get_text_utf8_and_latin1_fallback(self) -> None:
+        respx.get("https://api.example.com/utf8.csv").mock(
+            return_value=httpx.Response(200, content="estado\nPará\n".encode())
+        )
+        respx.get("https://api.example.com/latin1.csv").mock(
+            return_value=httpx.Response(200, content="estado\nPará\n".encode("latin-1"))
+        )
+
+        text_utf8 = await http_get_text("https://api.example.com/utf8.csv")
+        text_latin1 = await http_get_text("https://api.example.com/latin1.csv")
+        assert "Pará" in text_utf8
+        assert "Pará" in text_latin1
