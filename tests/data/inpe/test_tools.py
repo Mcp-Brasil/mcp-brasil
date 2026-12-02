@@ -4,6 +4,8 @@ Tools are tested by mocking client functions (never HTTP).
 Context is mocked via MagicMock with async methods.
 """
 
+from __future__ import annotations
+
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -27,11 +29,6 @@ def _mock_ctx() -> MagicMock:
     return ctx
 
 
-# ---------------------------------------------------------------------------
-# buscar_focos_queimadas
-# ---------------------------------------------------------------------------
-
-
 class TestBuscarFocosQueimadas:
     @pytest.mark.asyncio
     async def test_formats_results(self) -> None:
@@ -40,7 +37,7 @@ class TestBuscarFocosQueimadas:
                 id="123456",
                 latitude=-10.5,
                 longitude=-50.3,
-                data_hora="2024-03-15T14:30:00",
+                data_hora="2024-08-15 14:30:00",
                 satelite="AQUA_M-T",
                 municipio="São Félix do Xingu",
                 estado="PA",
@@ -53,7 +50,7 @@ class TestBuscarFocosQueimadas:
                 id="123457",
                 latitude=-12.1,
                 longitude=-48.7,
-                data_hora="2024-03-15T15:00:00",
+                data_hora="2024-08-15 15:00:00",
                 satelite="NPP-375",
                 municipio="Altamira",
                 estado="PA",
@@ -87,7 +84,7 @@ class TestBuscarFocosQueimadas:
                 id="1",
                 latitude=-10.0,
                 longitude=-50.0,
-                data_hora="2024-03-15T14:00:00",
+                data_hora="2024-03-15 14:00:00",
                 satelite="AQUA_M-T",
                 municipio="Teste",
                 estado="MT",
@@ -116,7 +113,7 @@ class TestBuscarFocosQueimadas:
                 id="1",
                 latitude=-10.0,
                 longitude=-50.0,
-                data_hora="2024-03-15T14:00:00",
+                data_hora="2024-03-15 14:00:00",
                 satelite="AQUA_M-T",
                 municipio="Teste",
                 estado="PA",
@@ -130,11 +127,6 @@ class TestBuscarFocosQueimadas:
         ):
             result = await tools.buscar_focos_queimadas(ctx)
         assert "—" in result
-
-
-# ---------------------------------------------------------------------------
-# consultar_desmatamento
-# ---------------------------------------------------------------------------
 
 
 class TestConsultarDesmatamento:
@@ -187,12 +179,7 @@ class TestConsultarDesmatamento:
             return_value=[],
         ) as mock_client:
             await tools.consultar_desmatamento(ctx, bioma="amazonia")
-        mock_client.assert_called_once_with(bioma="Amazônia", estado=None, ano=None)
-
-
-# ---------------------------------------------------------------------------
-# alertas_deter
-# ---------------------------------------------------------------------------
+        mock_client.assert_called_once_with(bioma="Amazônia", estado=None, ano=None, limite=50)
 
 
 class TestAlertasDeter:
@@ -257,11 +244,6 @@ class TestAlertasDeter:
             )
         assert "de 2024-03-01" in result
         assert "até 2024-03-15" in result
-
-
-# ---------------------------------------------------------------------------
-# dados_satelite
-# ---------------------------------------------------------------------------
 
 
 class TestDadosSatelite:
