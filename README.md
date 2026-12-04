@@ -267,6 +267,7 @@ Conecte o server e faça perguntas em linguagem natural:
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
 | `brasilapi` | BrasilAPI — CEP, CNPJ, DDD, bancos, câmbio, FIPE, PIX | 16 |
+| `encontracep` | Encontra CEP — CEP com coordenadas, código IBGE, endereços do Censo 2022 e escolas/saúde próximas | 1 |
 | `dados_abertos` | Dados Abertos (dados.gov.br) — catálogo de datasets federais | 4 |
 | `diario_oficial` | Querido Diário + DOU — diários oficiais de 5.000+ cidades e da União | 11 |
 | `tabua_mares` | Tábua de Marés — previsão de marés para portos do litoral | 7 |
