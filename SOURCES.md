@@ -367,6 +367,16 @@ Este documento descreve, fonte por fonte, a licença declarada e as restrições
 - **Licença**: MIT
 - **Atribuição**: BrasilAPI
 
+### 14.1.1. `encontracep`
+
+- **Origem**: Encontra CEP (encontracep.com.br) — serviço privado e gratuito que combina DNE (Correios), CNEFE/Censo 2022 (IBGE), Censo Escolar (INEP) e CNES (Ministério da Saúde)
+- **Licença**: termos próprios publicados em https://encontracep.com.br/desenvolvedores/
+- **Atribuição**: obrigatória — crédito ao Encontra CEP e às fontes listadas, com link para a página da API (a tool já inclui a linha de fonte na resposta)
+- **Limite**: 60 requisições/minuto por IP (HTTP 429 com `Retry-After`)
+
+**Disclaimer obrigatório:**
+> Dados de endereçamento são referência; confirme informações críticas de entrega diretamente com os Correios.
+
 ### 14.2. `dados_gov_br` — catálogo dados.gov.br
 
 - **Origem**: dados.gov.br (CGU)
