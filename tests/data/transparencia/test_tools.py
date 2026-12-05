@@ -20,6 +20,7 @@ from mcp_brasil.data.transparencia.schemas import (
     Convenio,
     Emenda,
     Licitacao,
+    LicitacaoDetalhe,
     NotaFiscal,
     PessoaExpostaPoliticamente,
     PessoaFisicaVinculos,
@@ -30,8 +31,15 @@ from mcp_brasil.data.transparencia.schemas import (
     ServidorDetalhe,
     Viagem,
 )
+from mcp_brasil.exceptions import HttpClientError
 
 MODULE = "mcp_brasil.data.transparencia.client"
+VALID_CNPJ = "00360305000104"
+VALID_CNPJ_FMT = "00.360.305/0001-04"
+INVALID_CNPJ_CHECK = "00360305000161"
+VALID_CPF = "52998224725"
+VALID_CPF_FMT = "529.982.247-25"
+INVALID_CPF_CHECK = "52998224726"
 
 
 # ---------------------------------------------------------------------------
@@ -54,17 +62,70 @@ class TestBuscarContratos:
             )
         ]
         with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=mock_data):
-            result = await tools.buscar_contratos("12345678000190")
+            result = await tools.buscar_contratos(VALID_CNPJ_FMT)
         assert "CT-001" in result
         assert "R$ 120.000,00" in result
         assert "Empresa XYZ" not in result  # fornecedor is in header, not table
         assert "MEC" in result
 
     @pytest.mark.asyncio
+    async def test_accepts_valid_cpf(self) -> None:
+        with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=[]) as mock:
+            result = await tools.buscar_contratos(VALID_CPF_FMT)
+        mock.assert_awaited_once_with(VALID_CPF_FMT, 1)
+        assert "Nenhum contrato" in result
+
+    @pytest.mark.asyncio
     async def test_empty(self) -> None:
         with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=[]):
-            result = await tools.buscar_contratos("00000000000000")
+            result = await tools.buscar_contratos(VALID_CNPJ)
         assert "Nenhum contrato" in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_cnpj_check_digits_before_api(self) -> None:
+        with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock) as mock:
+            result = await tools.buscar_contratos(INVALID_CNPJ_CHECK)
+        mock.assert_not_called()
+        assert "CNPJ inválido" in result
+        assert "Dígitos verificadores inválidos" in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_cpf_check_digits_before_api(self) -> None:
+        with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock) as mock:
+            result = await tools.buscar_contratos(INVALID_CPF_CHECK)
+        mock.assert_not_called()
+        assert "CPF inválido" in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_length_before_api(self) -> None:
+        with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock) as mock:
+            result = await tools.buscar_contratos("12345")
+        mock.assert_not_called()
+        assert "CPF ou CNPJ inválido" in result
+
+    @pytest.mark.asyncio
+    async def test_http_400_vs_403_distinction(self) -> None:
+        with patch(
+            f"{MODULE}.buscar_contratos",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError(
+                "HTTP 400 from https://api.portaldatransparencia.gov.br/"
+                "api-de-dados/contratos/cpf-cnpj?cpfCnpj=403: Parâmetro inválido"
+            ),
+        ):
+            res_400 = await tools.buscar_contratos(VALID_CNPJ)
+        assert "HTTP 400" in res_400
+        assert "Parâmetro inválido" in res_400
+        assert "Acesso negado" not in res_400
+
+        with patch(
+            f"{MODULE}.buscar_contratos",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 403 from https://api/...: Forbidden"),
+        ):
+            res_403 = await tools.buscar_contratos(VALID_CNPJ)
+        assert "Acesso negado" in res_403
+        assert "403" in res_403
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +176,7 @@ class TestBuscarServidores:
             )
         ]
         with patch(f"{MODULE}.buscar_servidores", new_callable=AsyncMock, return_value=mock_data):
-            result = await tools.buscar_servidores(cpf="12345678900")
+            result = await tools.buscar_servidores(cpf=VALID_CPF)
         assert "Maria Santos" in result
         assert "INSS" in result
 
@@ -129,6 +190,49 @@ class TestBuscarServidores:
         with patch(f"{MODULE}.buscar_servidores", new_callable=AsyncMock, return_value=[]):
             result = await tools.buscar_servidores(codigo_orgao_lotacao="3")
         assert "Nenhum servidor" in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_cpf_before_api(self) -> None:
+        with patch(f"{MODULE}.buscar_servidores", new_callable=AsyncMock) as mock:
+            result = await tools.buscar_servidores(cpf=INVALID_CPF_CHECK)
+        mock.assert_not_called()
+        assert "CPF inválido" in result
+
+    @pytest.mark.asyncio
+    async def test_search_by_orgao_lotacao_only_no_none(self) -> None:
+        mock_data = [
+            Servidor(
+                cpf="***123***",
+                nome="Maria Santos",
+                tipo_servidor="Civil",
+                situacao="Ativo",
+                orgao="MEC",
+            )
+        ]
+        with patch(f"{MODULE}.buscar_servidores", new_callable=AsyncMock, return_value=mock_data):
+            result = await tools.buscar_servidores(codigo_orgao_lotacao="26000")
+        assert "Maria Santos" in result
+        assert "26000" in result
+        assert "None" not in result
+
+    @pytest.mark.asyncio
+    async def test_http_400_vs_403(self) -> None:
+        with patch(
+            f"{MODULE}.buscar_servidores",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 400 from https://api/...: Parâmetro inválido"),
+        ):
+            res_400 = await tools.buscar_servidores(cpf=VALID_CPF)
+        assert "HTTP 400" in res_400
+        assert "Acesso negado" not in res_400
+
+        with patch(
+            f"{MODULE}.buscar_servidores",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 403 from https://api/...: Forbidden"),
+        ):
+            res_403 = await tools.buscar_servidores(cpf=VALID_CPF)
+        assert "Acesso negado" in res_403
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +341,7 @@ class TestBuscarSancoes:
                 fonte="CEIS",
                 tipo="Inidoneidade",
                 nome="Empresa Má",
-                cpf_cnpj="12.345.678/0001-90",
+                cpf_cnpj=VALID_CNPJ_FMT,
                 orgao="CGU",
                 data_inicio="01/01/2023",
                 data_fim="01/01/2028",
@@ -245,7 +349,7 @@ class TestBuscarSancoes:
             )
         ]
         with patch(f"{MODULE}.buscar_sancoes", new_callable=AsyncMock, return_value=mock_data):
-            result = await tools.buscar_sancoes("12345678000190")
+            result = await tools.buscar_sancoes(VALID_CNPJ)
         assert "Empresa Má" in result
         assert "CEIS" in result
         assert "CGU" in result
@@ -254,7 +358,21 @@ class TestBuscarSancoes:
     @pytest.mark.asyncio
     async def test_empty(self) -> None:
         with patch(f"{MODULE}.buscar_sancoes", new_callable=AsyncMock, return_value=[]):
-            result = await tools.buscar_sancoes("00000000000000")
+            result = await tools.buscar_sancoes(VALID_CNPJ)
+        assert "Nenhuma sanção" in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_cnpj_check_digits_before_api(self) -> None:
+        with patch(f"{MODULE}.buscar_sancoes", new_callable=AsyncMock) as mock:
+            result = await tools.buscar_sancoes(INVALID_CNPJ_CHECK)
+        mock.assert_not_called()
+        assert "CNPJ inválido" in result
+
+    @pytest.mark.asyncio
+    async def test_allows_company_name_string(self) -> None:
+        with patch(f"{MODULE}.buscar_sancoes", new_callable=AsyncMock, return_value=[]) as mock:
+            result = await tools.buscar_sancoes("Construtora XYZ")
+        mock.assert_awaited_once()
         assert "Nenhuma sanção" in result
 
 
@@ -311,7 +429,7 @@ class TestConsultarViagens:
             )
         ]
         with patch(f"{MODULE}.consultar_viagens", new_callable=AsyncMock, return_value=mock_data):
-            result = await tools.consultar_viagens("12345678900")
+            result = await tools.consultar_viagens(VALID_CPF)
         assert "Pedro Almeida" in result
         assert "R$ 2.000,00" in result
         assert "Brasília/DF" in result
@@ -319,7 +437,7 @@ class TestConsultarViagens:
     @pytest.mark.asyncio
     async def test_empty(self) -> None:
         with patch(f"{MODULE}.consultar_viagens", new_callable=AsyncMock, return_value=[]):
-            result = await tools.consultar_viagens("00000000000")
+            result = await tools.consultar_viagens(VALID_CPF)
         assert "Nenhuma viagem" in result
 
 
@@ -338,7 +456,7 @@ class TestPaginationHints:
         """When results >= DEFAULT_PAGE_SIZE, hint to load next page."""
         data = _make_contratos(DEFAULT_PAGE_SIZE)
         with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=data):
-            result = await tools.buscar_contratos("12345678000190", pagina=1)
+            result = await tools.buscar_contratos(VALID_CNPJ, pagina=1)
         assert "pagina=2" in result
 
     @pytest.mark.asyncio
@@ -346,7 +464,7 @@ class TestPaginationHints:
         """When results < DEFAULT_PAGE_SIZE on page 1, no hint."""
         data = _make_contratos(3)
         with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=data):
-            result = await tools.buscar_contratos("12345678000190", pagina=1)
+            result = await tools.buscar_contratos(VALID_CNPJ, pagina=1)
         assert "pagina=" not in result
         assert "Última página" not in result
 
@@ -355,7 +473,7 @@ class TestPaginationHints:
         """When results < DEFAULT_PAGE_SIZE on page > 1, show last page hint."""
         data = _make_contratos(3)
         with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=data):
-            result = await tools.buscar_contratos("12345678000190", pagina=2)
+            result = await tools.buscar_contratos(VALID_CNPJ, pagina=2)
         assert "Última página" in result
 
     @pytest.mark.asyncio
@@ -369,7 +487,7 @@ class TestPaginationHints:
     async def test_servidores_hint(self) -> None:
         data = [Servidor(nome="Test")] * DEFAULT_PAGE_SIZE
         with patch(f"{MODULE}.buscar_servidores", new_callable=AsyncMock, return_value=data):
-            result = await tools.buscar_servidores(cpf="12345678900")
+            result = await tools.buscar_servidores(cpf=VALID_CPF)
         assert "pagina=2" in result
 
     @pytest.mark.asyncio
@@ -390,7 +508,7 @@ class TestPaginationHints:
     async def test_viagens_hint(self) -> None:
         data = [Viagem(nome="Test")] * DEFAULT_PAGE_SIZE
         with patch(f"{MODULE}.consultar_viagens", new_callable=AsyncMock, return_value=data):
-            result = await tools.consultar_viagens("12345678900")
+            result = await tools.consultar_viagens(VALID_CPF)
         assert "pagina=2" in result
 
 
@@ -582,7 +700,7 @@ class TestConsultarBeneficioSocial:
             new_callable=AsyncMock,
             return_value=mock_data,
         ):
-            result = await tools.consultar_beneficio_social(cpf="12345678900")
+            result = await tools.consultar_beneficio_social(cpf=VALID_CPF)
         assert "BPC" in result
         assert "R$ 1.412,00" in result
 
@@ -596,8 +714,15 @@ class TestConsultarBeneficioSocial:
         with patch(
             f"{MODULE}.consultar_beneficio_social", new_callable=AsyncMock, return_value=[]
         ):
-            result = await tools.consultar_beneficio_social(cpf="00000000000")
+            result = await tools.consultar_beneficio_social(cpf=VALID_CPF)
         assert "Nenhum benefício" in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_cpf_before_api(self) -> None:
+        with patch(f"{MODULE}.consultar_beneficio_social", new_callable=AsyncMock) as mock:
+            result = await tools.consultar_beneficio_social(cpf=INVALID_CPF_CHECK)
+        mock.assert_not_called()
+        assert "CPF inválido" in result
 
 
 # ---------------------------------------------------------------------------
@@ -614,18 +739,47 @@ class TestConsultarCpf:
                 nome="Ana Souza",
                 tipo_vinculo="Servidor",
                 orgao="INSS",
+                nis="12345678901",
+                sancoes="Nenhuma",
             )
         ]
         with patch(f"{MODULE}.consultar_cpf", new_callable=AsyncMock, return_value=mock_data):
-            result = await tools.consultar_cpf("12345678900")
+            result = await tools.consultar_cpf(VALID_CPF_FMT)
         assert "Ana Souza" in result
         assert "Servidor" in result
 
     @pytest.mark.asyncio
     async def test_empty(self) -> None:
         with patch(f"{MODULE}.consultar_cpf", new_callable=AsyncMock, return_value=[]):
-            result = await tools.consultar_cpf("00000000000")
+            result = await tools.consultar_cpf(VALID_CPF)
         assert "Nenhum vínculo" in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_cpf_before_api(self) -> None:
+        with patch(f"{MODULE}.consultar_cpf", new_callable=AsyncMock) as mock:
+            result = await tools.consultar_cpf(INVALID_CPF_CHECK)
+        mock.assert_not_called()
+        assert "CPF inválido" in result
+        assert "Dígitos verificadores inválidos" in result
+
+    @pytest.mark.asyncio
+    async def test_http_400_vs_403(self) -> None:
+        with patch(
+            f"{MODULE}.consultar_cpf",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 400 from https://api/...: CPF inválido"),
+        ):
+            res_400 = await tools.consultar_cpf(VALID_CPF)
+        assert "HTTP 400" in res_400
+        assert "Acesso negado" not in res_400
+
+        with patch(
+            f"{MODULE}.consultar_cpf",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 403 from https://api/...: Forbidden"),
+        ):
+            res_403 = await tools.consultar_cpf(VALID_CPF)
+        assert "Acesso negado" in res_403
 
 
 # ---------------------------------------------------------------------------
@@ -638,22 +792,67 @@ class TestConsultarCnpj:
     async def test_formats_results(self) -> None:
         mock_data = [
             PessoaJuridicaVinculos(
-                cnpj="12345678000190",
+                cnpj=VALID_CNPJ,
                 razao_social="Empresa Teste LTDA",
+                nome_fantasia="Empresa Teste",
                 sancoes="Nenhuma",
                 contratos="3 contratos ativos",
+                vinculos=["Fornecedor em contratos"],
             )
         ]
         with patch(f"{MODULE}.consultar_cnpj", new_callable=AsyncMock, return_value=mock_data):
-            result = await tools.consultar_cnpj("12345678000190")
+            result = await tools.consultar_cnpj(VALID_CNPJ)
         assert "Empresa Teste" in result
         assert "3 contratos" in result
 
     @pytest.mark.asyncio
+    async def test_accepts_formatted_cnpj(self) -> None:
+        mock_data = [
+            PessoaJuridicaVinculos(
+                cnpj=VALID_CNPJ,
+                razao_social="CAIXA ECONOMICA FEDERAL",
+                contratos="Possui contratações",
+            )
+        ]
+        with patch(
+            f"{MODULE}.consultar_cnpj", new_callable=AsyncMock, return_value=mock_data
+        ) as mock:
+            result = await tools.consultar_cnpj(VALID_CNPJ_FMT)
+        mock.assert_awaited_once()
+        assert "CAIXA ECONOMICA FEDERAL" in result
+
+    @pytest.mark.asyncio
     async def test_empty(self) -> None:
         with patch(f"{MODULE}.consultar_cnpj", new_callable=AsyncMock, return_value=[]):
-            result = await tools.consultar_cnpj("00000000000000")
+            result = await tools.consultar_cnpj(VALID_CNPJ)
         assert "Nenhum vínculo" in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_check_digits_before_api(self) -> None:
+        with patch(f"{MODULE}.consultar_cnpj", new_callable=AsyncMock) as mock:
+            result = await tools.consultar_cnpj(INVALID_CNPJ_CHECK)
+        mock.assert_not_called()
+        assert "CNPJ inválido" in result
+        assert "Dígitos verificadores inválidos" in result
+
+    @pytest.mark.asyncio
+    async def test_http_400_vs_403(self) -> None:
+        with patch(
+            f"{MODULE}.consultar_cnpj",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 400 from https://api/...: CNPJ inválido"),
+        ):
+            res_400 = await tools.consultar_cnpj(VALID_CNPJ)
+        assert "HTTP 400" in res_400
+        assert "Acesso negado" not in res_400
+
+        with patch(
+            f"{MODULE}.consultar_cnpj",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 403 from https://api/...: Forbidden"),
+        ):
+            res_403 = await tools.consultar_cnpj(VALID_CNPJ)
+        assert "Acesso negado" in res_403
 
 
 # ---------------------------------------------------------------------------
@@ -689,6 +888,25 @@ class TestDetalharContrato:
             result = await tools.detalhar_contrato(999)
         assert "não encontrado" in result
 
+    @pytest.mark.asyncio
+    async def test_http_400_vs_401(self) -> None:
+        with patch(
+            f"{MODULE}.detalhar_contrato",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 400 from https://api/...: ID inválido"),
+        ):
+            res_400 = await tools.detalhar_contrato(1000)
+        assert "HTTP 400" in res_400
+        assert "Acesso negado" not in res_400
+
+        with patch(
+            f"{MODULE}.detalhar_contrato",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 401 from https://api/...: Unauthorized"),
+        ):
+            res_401 = await tools.detalhar_contrato(1000)
+        assert "Acesso negado" in res_401
+
 
 # ---------------------------------------------------------------------------
 # detalhar_servidor
@@ -721,3 +939,65 @@ class TestDetalharServidor:
         with patch(f"{MODULE}.detalhar_servidor", new_callable=AsyncMock, return_value=None):
             result = await tools.detalhar_servidor(999)
         assert "não encontrado" in result
+
+    @pytest.mark.asyncio
+    async def test_http_400_error(self) -> None:
+        with patch(
+            f"{MODULE}.detalhar_servidor",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 400 from https://api/...: ID inválido"),
+        ):
+            result = await tools.detalhar_servidor(999)
+        assert "HTTP 400" in result
+        assert "Acesso negado" not in result
+
+
+# ---------------------------------------------------------------------------
+# detalhar_licitacao
+# ---------------------------------------------------------------------------
+
+
+class TestDetalharLicitacao:
+    @pytest.mark.asyncio
+    async def test_formats_detail(self) -> None:
+        mock_data = LicitacaoDetalhe(
+            id=55,
+            numero="PE-005/2024",
+            objeto="Aquisição de equipamentos",
+            modalidade="Pregão Eletrônico",
+            situacao="Encerrada",
+            valor_estimado=250000.0,
+            data_abertura="10/02/2024",
+            orgao="MEC",
+            processo="23000.000123/2024-11",
+        )
+        with patch(f"{MODULE}.detalhar_licitacao", new_callable=AsyncMock, return_value=mock_data):
+            result = await tools.detalhar_licitacao(55)
+        assert "PE-005/2024" in result
+        assert "Aquisição de equipamentos" in result
+        assert "MEC" in result
+
+    @pytest.mark.asyncio
+    async def test_not_found(self) -> None:
+        with patch(f"{MODULE}.detalhar_licitacao", new_callable=AsyncMock, return_value=None):
+            result = await tools.detalhar_licitacao(999)
+        assert "não encontrada" in result or "não encontrado" in result
+
+    @pytest.mark.asyncio
+    async def test_http_400_vs_403(self) -> None:
+        with patch(
+            f"{MODULE}.detalhar_licitacao",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 400 from https://api/...: ID inválido"),
+        ):
+            res_400 = await tools.detalhar_licitacao(999)
+        assert "HTTP 400" in res_400
+        assert "Acesso negado" not in res_400
+
+        with patch(
+            f"{MODULE}.detalhar_licitacao",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("HTTP 403 from https://api/...: Forbidden"),
+        ):
+            res_403 = await tools.detalhar_licitacao(999)
+        assert "Acesso negado" in res_403

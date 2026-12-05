@@ -179,11 +179,11 @@ async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
             return await http_get(url, params=params, headers=_auth_headers())
         except HttpClientError as exc:
             msg = str(exc)
-            if "403" in msg:
+            if msg.startswith(("HTTP 401 ", "HTTP 403 ")):
                 logger.warning(
-                    "Acesso negado (HTTP 403) para %s — verifique permissões da "
-                    "chave API (TRANSPARENCIA_API_KEY). Alguns endpoints exigem "
-                    "permissões adicionais.",
+                    "Acesso negado (%s) para %s — verifique a chave API e permissões "
+                    "(TRANSPARENCIA_API_KEY).",
+                    msg.split(" ", 2)[1],
                     url,
                 )
             raise
@@ -196,6 +196,8 @@ def _safe_parse_list(
     **parser_kwargs: Any,
 ) -> list[Any]:
     """Parse a list response, logging a warning if the shape is unexpected."""
+    if data is None:
+        return []
     if isinstance(data, list):
         return [parser(item, **parser_kwargs) for item in data]
     logger.warning(
@@ -209,20 +211,85 @@ def _safe_parse_list(
 # --- Parsing helpers --------------------------------------------------------
 
 
+_SERVIDOR_FICHAS_KEYS: tuple[str, ...] = (
+    "fichasCargoEfetivo",
+    "fichasFuncao",
+    "fichasMilitar",
+    "fichasDemaisSituacoes",
+    "fichasAposentadoria",
+    "fichasReformado",
+    "fichasPensaoCivil",
+    "fichasPensaoMilitar",
+)
+
+
+def _first_ficha_field(raw: dict[str, Any], field: str) -> str | None:
+    """Return the first non-empty string value for *field* across server fichas."""
+    for key in _SERVIDOR_FICHAS_KEYS:
+        fichas = raw.get(key)
+        if isinstance(fichas, list):
+            for ficha in fichas:
+                if isinstance(ficha, dict):
+                    val = ficha.get(field)
+                    if val:
+                        return str(val)
+    return None
+
+
+def _extract_orgao_unidade_gestora(raw: dict[str, Any]) -> str | None:
+    """Extract agency/unit name from ContratoDTO or LicitacaoDTO."""
+    ug = raw.get("unidadeGestora") or raw.get("orgao")
+    if isinstance(ug, dict):
+        nome = ug.get("nome") or ug.get("descricao")
+        if nome:
+            return str(nome)
+        ov = ug.get("orgaoVinculado")
+        if isinstance(ov, dict):
+            ov_nome = ov.get("nome") or ov.get("sigla")
+            if ov_nome:
+                return str(ov_nome)
+    elif ug:
+        return str(ug)
+    ov_top = raw.get("orgaoVinculado")
+    if isinstance(ov_top, dict):
+        nome = ov_top.get("nome") or ov_top.get("descricao") or ov_top.get("sigla")
+        if nome:
+            return str(nome)
+    return None
+
+
 def _parse_contrato(raw: dict[str, Any]) -> ContratoFornecedor:
-    """Parse a raw contract JSON into a ContratoFornecedor model."""
+    """Parse a raw contract JSON into a ContratoFornecedor model (ContratoDTO)."""
     fornecedor = raw.get("fornecedor") or {}
-    orgao = raw.get("unidadeGestora") or raw.get("orgaoVinculado") or {}
+    fornecedor_nome = (
+        (
+            fornecedor.get("nome")
+            or fornecedor.get("razaoSocialReceita")
+            or fornecedor.get("nomeFantasiaReceita")
+        )
+        if isinstance(fornecedor, dict)
+        else (str(fornecedor) if fornecedor else None)
+    )
+    valor_inicial = (
+        raw.get("valorInicialCompra")
+        if raw.get("valorInicialCompra") is not None
+        else raw.get("valorInicial")
+    )
+    valor_final = (
+        raw.get("valorFinalCompra")
+        if raw.get("valorFinalCompra") is not None
+        else raw.get("valorFinal")
+    )
     return ContratoFornecedor(
         id=raw.get("id"),
         numero=raw.get("numero"),
         objeto=raw.get("objeto"),
-        valor_inicial=raw.get("valorInicial"),
-        valor_final=raw.get("valorFinal"),
+        valor_inicial=valor_inicial,
+        valor_final=valor_final,
         data_inicio=raw.get("dataInicioVigencia"),
         data_fim=raw.get("dataFimVigencia"),
-        orgao=orgao.get("nome") or orgao.get("descricao"),
-        fornecedor=fornecedor.get("nome") or fornecedor.get("razaoSocialReceita"),
+        orgao=_extract_orgao_unidade_gestora(raw),
+        fornecedor=fornecedor_nome,
     )
 
 
@@ -239,30 +306,55 @@ def _parse_recurso(raw: dict[str, Any]) -> RecursoRecebido:
 
 
 def _parse_servidor(raw: dict[str, Any]) -> Servidor:
-    """Parse a raw server/public servant JSON."""
-    orgao = raw.get("orgaoServidorExercicio") or raw.get("orgaoServidorLotacao") or {}
+    """Parse a raw public servant JSON (CadastroServidorDTO or flat format)."""
+    srv_raw = raw.get("servidor")
+    srv: dict[str, Any] = srv_raw if isinstance(srv_raw, dict) else raw
+    pessoa_raw = srv.get("pessoa")
+    pessoa: dict[str, Any] = pessoa_raw if isinstance(pessoa_raw, dict) else {}
+    orgao_raw = srv.get("orgaoServidorExercicio") or srv.get("orgaoServidorLotacao") or {}
+    orgao_nome = (
+        (
+            orgao_raw.get("nome")
+            or orgao_raw.get("descricao")
+            or orgao_raw.get("nomeOrgaoVinculado")
+        )
+        if isinstance(orgao_raw, dict)
+        else (str(orgao_raw) if orgao_raw else None)
+    )
+    if not orgao_nome:
+        orgao_nome = _first_ficha_field(raw, "orgaoExercicio") or _first_ficha_field(
+            raw, "orgaoLotacao"
+        )
     return Servidor(
-        id=raw.get("id"),
-        cpf=raw.get("cpf"),
-        nome=raw.get("nome"),
-        tipo_servidor=raw.get("tipoServidor"),
-        situacao=raw.get("situacao"),
-        orgao=orgao.get("nome") or orgao.get("descricao"),
+        id=srv.get("id") or srv.get("idServidorAposentadoPensionista") or raw.get("id"),
+        cpf=(
+            srv.get("cpf")
+            or pessoa.get("cpfFormatado")
+            or _first_ficha_field(raw, "cpfDescaracterizado")
+        ),
+        nome=srv.get("nome") or pessoa.get("nome") or _first_ficha_field(raw, "nome"),
+        tipo_servidor=srv.get("tipoServidor"),
+        situacao=srv.get("situacao") or _first_ficha_field(raw, "situacaoServidor"),
+        orgao=orgao_nome,
     )
 
 
 def _parse_licitacao(raw: dict[str, Any]) -> Licitacao:
-    """Parse a raw procurement/bid JSON."""
-    orgao = raw.get("unidadeGestora") or raw.get("orgao") or {}
+    """Parse a raw procurement/bid JSON (LicitacaoDTO)."""
+    compra_raw = raw.get("licitacao")
+    compra: dict[str, Any] = compra_raw if isinstance(compra_raw, dict) else {}
+    valor = raw.get("valorEstimado") if raw.get("valorEstimado") is not None else raw.get("valor")
     return Licitacao(
         id=raw.get("id"),
-        numero=raw.get("numero"),
-        objeto=raw.get("objeto"),
+        numero=raw.get("numero") or compra.get("numero"),
+        objeto=raw.get("objeto") or compra.get("objeto"),
         modalidade=raw.get("modalidadeLicitacao") or raw.get("modalidade"),
-        situacao=raw.get("situacao"),
-        valor_estimado=raw.get("valorEstimado"),
-        data_abertura=raw.get("dataAbertura") or raw.get("dataResultadoCompra"),
-        orgao=orgao.get("nome") or orgao.get("descricao"),
+        situacao=raw.get("situacaoCompra") or raw.get("situacao"),
+        valor_estimado=valor,
+        data_abertura=(
+            raw.get("dataAbertura") or raw.get("dataResultadoCompra") or raw.get("dataPublicacao")
+        ),
+        orgao=_extract_orgao_unidade_gestora(raw),
     )
 
 
@@ -669,59 +761,228 @@ def _parse_beneficio_social(raw: dict[str, Any]) -> BeneficioSocial:
     )
 
 
+_PF_VINCULO_FLAGS: tuple[tuple[str, str], ...] = (
+    ("servidor", "Servidor ativo"),
+    ("servidorInativo", "Servidor inativo"),
+    ("pensionistaOuRepresentanteLegal", "Pensionista / representante legal"),
+    ("instituidorPensao", "Instituidor de pensão"),
+    ("permissionario", "Permissionário"),
+    ("contratado", "Contratado"),
+    ("participanteLicitacao", "Participante de licitação"),
+    ("beneficiarioDiarias", "Beneficiário de diárias"),
+    ("favorecidoDespesas", "Favorecido de despesas"),
+    ("favorecidoTransferencias", "Favorecido de transferências"),
+    ("portadorCPDC", "Portador de CPDC"),
+    ("portadorCPGF", "Portador de CPGF"),
+    ("favorecidoCPCC", "Favorecido de CPCC"),
+    ("favorecidoCPDC", "Favorecido de CPDC"),
+    ("favorecidoCPGF", "Favorecido de CPGF"),
+)
+
+_PF_BENEFICIO_FLAGS: tuple[tuple[str, str], ...] = (
+    ("favorecidoNovoBolsaFamilia", "Novo Bolsa Família"),
+    ("favorecidoBolsaFamilia", "Bolsa Família"),
+    ("favorecidoAuxilioBrasil", "Auxílio Brasil"),
+    ("auxilioEmergencial", "Auxílio Emergencial"),
+    ("favorecidoAuxilioReconstrucao", "Auxílio Reconstrução"),
+    ("favorecidoBpc", "BPC"),
+    ("favorecidoPeti", "PETI"),
+    ("favorecidoSafra", "Garantia-Safra"),
+    ("favorecidoSeguroDefeso", "Seguro-Defeso"),
+)
+
+_PF_SANCAO_FLAGS: tuple[tuple[str, str], ...] = (
+    ("sancionadoCEIS", "CEIS"),
+    ("sancionadoCNEP", "CNEP"),
+    ("sancionadoCEAF", "CEAF"),
+)
+
+_PJ_SANCAO_FLAGS: tuple[tuple[str, str], ...] = (
+    ("sancionadoCEIS", "CEIS"),
+    ("sancionadoCNEP", "CNEP"),
+    ("sancionadoCEPIM", "CEPIM"),
+    ("sancionadoCEAF", "CEAF"),
+)
+
+_PJ_VINCULO_FLAGS: tuple[tuple[str, str], ...] = (
+    ("possuiContratacao", "Possui contratação"),
+    ("favorecidoDespesas", "Favorecido de despesas"),
+    ("convenios", "Convênios"),
+    ("favorecidoTransferencias", "Favorecido de transferências"),
+    ("participanteLicitacao", "Participante de licitação"),
+    ("emitiuNFe", "Emitiu NF-e"),
+    ("beneficiadoRenunciaFiscal", "Beneficiado por renúncia fiscal"),
+    ("isentoImuneRenunciaFiscal", "Isento/imune de renúncia fiscal"),
+    ("habilitadoRenunciaFiscal", "Habilitado a renúncia fiscal"),
+)
+
+
 def _parse_pessoa_fisica(raw: dict[str, Any]) -> PessoaFisicaVinculos:
-    """Parse physical person linkage record."""
+    """Parse physical person linkage record (PessoaFisicaDTO or flat format)."""
+    tipo_vinculo_raw = raw.get("tipoVinculo") or raw.get("tipo")
+    if tipo_vinculo_raw is not None:
+        tipo_vinculo: str | None = str(tipo_vinculo_raw)
+    else:
+        vinculos = [label for flag, label in _PF_VINCULO_FLAGS if raw.get(flag) is True]
+        tipo_vinculo = ", ".join(vinculos) if vinculos else None
+
+    beneficios_raw = raw.get("beneficios")
+    if beneficios_raw is not None:
+        beneficios: str | None = str(beneficios_raw)
+    else:
+        bens = [label for flag, label in _PF_BENEFICIO_FLAGS if raw.get(flag) is True]
+        beneficios = ", ".join(bens) if bens else None
+
+    if any(flag in raw for flag, _ in _PF_SANCAO_FLAGS):
+        sanc_ativas = [label for flag, label in _PF_SANCAO_FLAGS if raw.get(flag) is True]
+        sancoes: str | None = ", ".join(sanc_ativas) if sanc_ativas else "Nenhuma"
+    else:
+        sancoes = None
+
     return PessoaFisicaVinculos(
         cpf=raw.get("cpf"),
         nome=raw.get("nome"),
-        tipo_vinculo=raw.get("tipoVinculo") or raw.get("tipo"),
+        nis=raw.get("nis"),
+        tipo_vinculo=tipo_vinculo,
         orgao=raw.get("orgao") or raw.get("nomeOrgao"),
-        beneficios=raw.get("beneficios"),
+        beneficios=beneficios,
+        sancoes=sancoes,
     )
 
 
 def _parse_pessoa_juridica(raw: dict[str, Any]) -> PessoaJuridicaVinculos:
-    """Parse juridical person linkage record."""
+    """Parse juridical person linkage record (PessoaJuridicaDTO or flat format)."""
+    sancoes_raw = raw.get("sancoes")
+    if isinstance(sancoes_raw, list):
+        sancoes: str | None = ", ".join(str(s) for s in sancoes_raw) if sancoes_raw else "Nenhuma"
+    elif sancoes_raw is not None:
+        sancoes = str(sancoes_raw)
+    elif any(flag in raw for flag, _ in _PJ_SANCAO_FLAGS):
+        ativas = [label for flag, label in _PJ_SANCAO_FLAGS if raw.get(flag) is True]
+        sancoes = ", ".join(ativas) if ativas else "Nenhuma"
+    else:
+        sancoes = None
+
+    contratos_raw = raw.get("contratos")
+    if contratos_raw is not None:
+        contratos: str | None = str(contratos_raw)
+    elif "possuiContratacao" in raw and raw.get("possuiContratacao") is not None:
+        contratos = "Sim" if raw.get("possuiContratacao") else "Não"
+    else:
+        contratos = None
+
+    vinculos = [label for flag, label in _PJ_VINCULO_FLAGS if raw.get(flag) is True]
+
     return PessoaJuridicaVinculos(
         cnpj=raw.get("cnpj"),
         razao_social=raw.get("razaoSocial") or raw.get("nome"),
-        sancoes=raw.get("sancoes"),
-        contratos=raw.get("contratos"),
+        nome_fantasia=raw.get("nomeFantasia"),
+        sancoes=sancoes,
+        contratos=contratos,
+        vinculos=vinculos,
     )
 
 
 def _parse_contrato_detalhe(raw: dict[str, Any]) -> ContratoDetalhe:
-    """Parse a detailed contract record."""
+    """Parse a detailed contract record (ContratoDTO)."""
     fornecedor = raw.get("fornecedor") or {}
-    orgao = raw.get("unidadeGestora") or raw.get("orgaoVinculado") or {}
+    fornecedor_nome = (
+        (
+            fornecedor.get("nome")
+            or fornecedor.get("razaoSocialReceita")
+            or fornecedor.get("nomeFantasiaReceita")
+        )
+        if isinstance(fornecedor, dict)
+        else (str(fornecedor) if fornecedor else None)
+    )
+    compra = raw.get("compra")
+    compra_num = compra.get("numero") if isinstance(compra, dict) else None
+    valor_inicial = (
+        raw.get("valorInicialCompra")
+        if raw.get("valorInicialCompra") is not None
+        else raw.get("valorInicial")
+    )
+    valor_final = (
+        raw.get("valorFinalCompra")
+        if raw.get("valorFinalCompra") is not None
+        else raw.get("valorFinal")
+    )
+    licitacao_val = (
+        raw.get("licitacao")
+        or raw.get("numeroLicitacao")
+        or compra_num
+        or raw.get("numeroProcesso")
+    )
     return ContratoDetalhe(
         id=raw.get("id"),
         numero=raw.get("numero"),
         objeto=raw.get("objeto"),
-        valor_inicial=raw.get("valorInicial"),
-        valor_final=raw.get("valorFinal"),
+        valor_inicial=valor_inicial,
+        valor_final=valor_final,
         data_inicio=raw.get("dataInicioVigencia"),
         data_fim=raw.get("dataFimVigencia"),
-        orgao=orgao.get("nome") or orgao.get("descricao"),
-        fornecedor=fornecedor.get("nome") or fornecedor.get("razaoSocialReceita"),
+        orgao=_extract_orgao_unidade_gestora(raw),
+        fornecedor=fornecedor_nome,
         modalidade=raw.get("modalidadeCompra") or raw.get("modalidade"),
-        situacao=raw.get("situacao"),
-        licitacao=raw.get("licitacao") or raw.get("numeroLicitacao"),
+        situacao=raw.get("situacaoContrato") or raw.get("situacao"),
+        licitacao=str(licitacao_val) if licitacao_val is not None else None,
     )
 
 
 def _parse_servidor_detalhe(raw: dict[str, Any]) -> ServidorDetalhe:
-    """Parse a detailed public servant record with compensation."""
-    orgao = raw.get("orgaoServidorExercicio") or raw.get("orgaoServidorLotacao") or {}
+    """Parse a detailed public servant record (CadastroServidorDTO or flat format)."""
+    srv_raw = raw.get("servidor")
+    srv: dict[str, Any] = srv_raw if isinstance(srv_raw, dict) else raw
+    pessoa_raw = srv.get("pessoa")
+    pessoa: dict[str, Any] = pessoa_raw if isinstance(pessoa_raw, dict) else {}
+    orgao_raw = srv.get("orgaoServidorExercicio") or srv.get("orgaoServidorLotacao") or {}
+    orgao_nome = (
+        (
+            orgao_raw.get("nome")
+            or orgao_raw.get("descricao")
+            or orgao_raw.get("nomeOrgaoVinculado")
+        )
+        if isinstance(orgao_raw, dict)
+        else (str(orgao_raw) if orgao_raw else None)
+    )
+    if not orgao_nome:
+        orgao_nome = _first_ficha_field(raw, "orgaoExercicio") or _first_ficha_field(
+            raw, "orgaoLotacao"
+        )
+
+    funcao_raw = srv.get("funcao")
+    if isinstance(funcao_raw, dict):
+        funcao: str | None = (
+            funcao_raw.get("descricaoFuncaoCargo")
+            or funcao_raw.get("codigoFuncaoCargo")
+            or _first_ficha_field(raw, "funcao")
+        )
+    elif isinstance(funcao_raw, str):
+        funcao = funcao_raw
+    else:
+        raw_funcao = raw.get("funcao")
+        if isinstance(raw_funcao, dict):
+            funcao = raw_funcao.get("descricaoFuncaoCargo") or raw_funcao.get("codigoFuncaoCargo")
+        elif isinstance(raw_funcao, str):
+            funcao = raw_funcao
+        else:
+            funcao = _first_ficha_field(raw, "funcao")
+
+    cargo = raw.get("cargo") or srv.get("cargo") or _first_ficha_field(raw, "cargo")
+
     return ServidorDetalhe(
-        id=raw.get("id"),
-        cpf=raw.get("cpf"),
-        nome=raw.get("nome"),
-        tipo_servidor=raw.get("tipoServidor"),
-        situacao=raw.get("situacao"),
-        orgao=orgao.get("nome") or orgao.get("descricao"),
-        cargo=raw.get("cargo"),
-        funcao=raw.get("funcao"),
+        id=srv.get("id") or srv.get("idServidorAposentadoPensionista") or raw.get("id"),
+        cpf=(
+            srv.get("cpf")
+            or pessoa.get("cpfFormatado")
+            or _first_ficha_field(raw, "cpfDescaracterizado")
+        ),
+        nome=srv.get("nome") or pessoa.get("nome") or _first_ficha_field(raw, "nome"),
+        tipo_servidor=srv.get("tipoServidor"),
+        situacao=srv.get("situacao") or _first_ficha_field(raw, "situacaoServidor"),
+        orgao=orgao_nome,
+        cargo=cargo,
+        funcao=funcao,
         remuneracao_basica=raw.get("remuneracaoBasicaBruta"),
         remuneracao_apos_deducoes=raw.get("remuneracaoAposDeducoesObrigatorias"),
         honorarios=raw.get("honorariosAdvocaticios") or raw.get("honorarios"),
@@ -880,23 +1141,33 @@ async def consultar_cpf(cpf: str, pagina: int = 1) -> list[PessoaFisicaVinculos]
 
     Args:
         cpf: CPF da pessoa física.
-        pagina: Número da página.
+        pagina: Mantido por compatibilidade (o endpoint /pessoa-fisica não é paginado).
     """
-    params: dict[str, Any] = {"cpf": _clean_cpf_cnpj(cpf), "pagina": pagina}
+    _ = pagina
+    params: dict[str, Any] = {"cpf": _clean_cpf_cnpj(cpf)}
     data = await _get(PESSOAS_FISICAS_URL, params)
-    return _safe_parse_list(data, _parse_pessoa_fisica, "pessoas-fisicas")
+    if data is None:
+        return []
+    if isinstance(data, dict):
+        return [_parse_pessoa_fisica(data)] if data else []
+    return _safe_parse_list(data, _parse_pessoa_fisica, "pessoa-fisica")
 
 
 async def consultar_cnpj(cnpj: str, pagina: int = 1) -> list[PessoaJuridicaVinculos]:
-    """Consulta sanções e contratos por CNPJ.
+    """Consulta sanções, contratos e vínculos por CNPJ.
 
     Args:
         cnpj: CNPJ da pessoa jurídica.
-        pagina: Número da página.
+        pagina: Mantido por compatibilidade (o endpoint /pessoa-juridica não é paginado).
     """
-    params: dict[str, Any] = {"cnpj": _clean_cpf_cnpj(cnpj), "pagina": pagina}
+    _ = pagina
+    params: dict[str, Any] = {"cnpj": _clean_cpf_cnpj(cnpj)}
     data = await _get(PESSOAS_JURIDICAS_URL, params)
-    return _safe_parse_list(data, _parse_pessoa_juridica, "pessoas-juridicas")
+    if data is None:
+        return []
+    if isinstance(data, dict):
+        return [_parse_pessoa_juridica(data)] if data else []
+    return _safe_parse_list(data, _parse_pessoa_juridica, "pessoa-juridica")
 
 
 async def detalhar_contrato(id_contrato: int) -> ContratoDetalhe | None:
@@ -905,23 +1176,26 @@ async def detalhar_contrato(id_contrato: int) -> ContratoDetalhe | None:
     Args:
         id_contrato: ID do contrato no Portal da Transparência.
     """
-    url = f"{CONTRATO_DETALHE_URL}/{id_contrato}"
-    data = await _get(url)
-    if isinstance(data, dict):
+    data = await _get(CONTRATO_DETALHE_URL, params={"id": id_contrato})
+    if isinstance(data, dict) and data:
         return _parse_contrato_detalhe(data)
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        return _parse_contrato_detalhe(data[0])
     return None
 
 
 async def detalhar_servidor(id_servidor: int) -> ServidorDetalhe | None:
-    """Busca detalhe completo de um servidor com remuneração.
+    """Busca detalhe completo de um servidor.
 
     Args:
         id_servidor: ID do servidor no Portal da Transparência.
     """
     url = f"{SERVIDOR_DETALHE_URL}/{id_servidor}"
     data = await _get(url)
-    if isinstance(data, dict):
+    if isinstance(data, dict) and data:
         return _parse_servidor_detalhe(data)
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        return _parse_servidor_detalhe(data[0])
     return None
 
 
@@ -1154,18 +1428,22 @@ def _parse_beneficio_municipio(
 
 
 def _parse_licitacao_detalhe(raw: dict[str, Any]) -> LicitacaoDetalhe:
-    """Parse a detailed procurement record."""
-    orgao = raw.get("unidadeGestora") or raw.get("orgao") or {}
+    """Parse a detailed procurement record (LicitacaoDTO)."""
+    compra_raw = raw.get("licitacao")
+    compra: dict[str, Any] = compra_raw if isinstance(compra_raw, dict) else {}
+    valor = raw.get("valorEstimado") if raw.get("valorEstimado") is not None else raw.get("valor")
     return LicitacaoDetalhe(
         id=raw.get("id"),
-        numero=raw.get("numero"),
-        objeto=raw.get("objeto"),
+        numero=raw.get("numero") or compra.get("numero"),
+        objeto=raw.get("objeto") or compra.get("objeto"),
         modalidade=raw.get("modalidadeLicitacao") or raw.get("modalidade"),
-        situacao=raw.get("situacao"),
-        valor_estimado=raw.get("valorEstimado"),
-        data_abertura=raw.get("dataAbertura") or raw.get("dataResultadoCompra"),
-        orgao=orgao.get("nome") or orgao.get("descricao"),
-        processo=raw.get("processo") or raw.get("numeroProcesso"),
+        situacao=raw.get("situacaoCompra") or raw.get("situacao"),
+        valor_estimado=valor,
+        data_abertura=(
+            raw.get("dataAbertura") or raw.get("dataResultadoCompra") or raw.get("dataPublicacao")
+        ),
+        orgao=_extract_orgao_unidade_gestora(raw),
+        processo=raw.get("processo") or raw.get("numeroProcesso") or compra.get("numeroProcesso"),
         fornecedor_vencedor=raw.get("fornecedorVencedor"),
     )
 
@@ -1181,13 +1459,18 @@ def _parse_participante(raw: dict[str, Any]) -> ParticipanteLicitacao:
 
 
 def _parse_item_licitado(raw: dict[str, Any]) -> ItemLicitado:
-    """Parse a bid item record."""
+    """Parse a bid item record (ItemLicitacaoDTO)."""
+    valor_homologado = (
+        raw.get("valorHomologado")
+        if raw.get("valorHomologado") is not None
+        else parse_brl_number(raw.get("valor"))
+    )
     return ItemLicitado(
         descricao=raw.get("descricao") or raw.get("descricaoItem"),
         quantidade=raw.get("quantidade"),
         valor_estimado=raw.get("valorEstimado"),
-        valor_homologado=raw.get("valorHomologado"),
-        fornecedor=raw.get("nomeFornecedor") or raw.get("fornecedor"),
+        valor_homologado=valor_homologado,
+        fornecedor=raw.get("nomeFornecedor") or raw.get("fornecedor") or raw.get("nome"),
     )
 
 
@@ -1287,21 +1570,39 @@ def _parse_convenio_detalhe(raw: dict[str, Any]) -> ConvenioDetalhe:
 
 
 def _parse_contrato_geral(raw: dict[str, Any]) -> ContratoGeral:
-    """Parse a general contract record."""
+    """Parse a general contract record (ContratoDTO)."""
     fornecedor = raw.get("fornecedor") or {}
-    orgao = raw.get("unidadeGestora") or raw.get("orgaoVinculado") or {}
+    fornecedor_nome = (
+        (
+            fornecedor.get("nome")
+            or fornecedor.get("razaoSocialReceita")
+            or fornecedor.get("nomeFantasiaReceita")
+        )
+        if isinstance(fornecedor, dict)
+        else (str(fornecedor) if fornecedor else None)
+    )
+    valor_inicial = (
+        raw.get("valorInicialCompra")
+        if raw.get("valorInicialCompra") is not None
+        else raw.get("valorInicial")
+    )
+    valor_final = (
+        raw.get("valorFinalCompra")
+        if raw.get("valorFinalCompra") is not None
+        else raw.get("valorFinal")
+    )
     return ContratoGeral(
         id=raw.get("id"),
         numero=raw.get("numero"),
         objeto=raw.get("objeto"),
-        valor_inicial=raw.get("valorInicial"),
-        valor_final=raw.get("valorFinal"),
+        valor_inicial=valor_inicial,
+        valor_final=valor_final,
         data_inicio=raw.get("dataInicioVigencia"),
         data_fim=raw.get("dataFimVigencia"),
-        orgao=orgao.get("nome") or orgao.get("descricao"),
-        fornecedor=fornecedor.get("nome") or fornecedor.get("razaoSocialReceita"),
+        orgao=_extract_orgao_unidade_gestora(raw),
+        fornecedor=fornecedor_nome,
         modalidade=raw.get("modalidadeCompra") or raw.get("modalidade"),
-        situacao=raw.get("situacao"),
+        situacao=raw.get("situacaoContrato") or raw.get("situacao"),
     )
 
 
@@ -1535,8 +1836,10 @@ async def detalhar_viagem(id_viagem: int) -> Viagem | None:
     """
     url = f"{VIAGENS_ORGAO_URL}/{id_viagem}"
     data = await _get(url)
-    if isinstance(data, dict):
+    if isinstance(data, dict) and data:
         return _parse_viagem(data)
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        return _parse_viagem(data[0])
     return None
 
 
@@ -1694,8 +1997,10 @@ async def detalhar_licitacao(id_licitacao: int) -> LicitacaoDetalhe | None:
     """
     url = f"{LICITACOES_URL}/{id_licitacao}"
     data = await _get(url)
-    if isinstance(data, dict):
+    if isinstance(data, dict) and data:
         return _parse_licitacao_detalhe(data)
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        return _parse_licitacao_detalhe(data[0])
     return None
 
 
@@ -1707,9 +2012,10 @@ async def buscar_licitacao_por_processo(
 
     Args:
         numero_processo: Número do processo.
-        pagina: Número da página.
+        pagina: Mantido por compatibilidade (o endpoint /licitacoes/por-processo não é paginado).
     """
-    params: dict[str, Any] = {"numeroProcesso": numero_processo, "pagina": pagina}
+    _ = pagina
+    params: dict[str, Any] = {"processo": numero_processo}
     data = await _get(LICITACOES_POR_PROCESSO_URL, params)
     return _safe_parse_list(data, _parse_licitacao, "licitacoes-processo")
 
@@ -1726,13 +2032,13 @@ async def buscar_licitacao_por_ug(
         codigo_ug: Código da unidade gestora.
         modalidade: Código da modalidade.
         numero: Número da licitação.
-        pagina: Número da página.
+        pagina: Mantido por compatibilidade (o endpoint não é paginado).
     """
+    _ = pagina
     params: dict[str, Any] = {
         "codigoUG": codigo_ug,
-        "modalidade": modalidade,
+        "codigoModalidade": modalidade,
         "numero": numero,
-        "pagina": pagina,
     }
     data = await _get(LICITACOES_POR_UG_URL, params)
     return _safe_parse_list(data, _parse_licitacao, "licitacoes-ug")
@@ -1771,7 +2077,7 @@ async def buscar_itens_licitados(
         id_licitacao: ID da licitação.
         pagina: Número da página.
     """
-    params: dict[str, Any] = {"idLicitacao": id_licitacao, "pagina": pagina}
+    params: dict[str, Any] = {"id": id_licitacao, "pagina": pagina}
     data = await _get(LICITACOES_ITENS_URL, params)
     return _safe_parse_list(data, _parse_item_licitado, "itens-licitados")
 
@@ -1928,9 +2234,9 @@ async def detalhar_convenio(id_convenio: int) -> ConvenioDetalhe | None:
     """
     params: dict[str, Any] = {"id": id_convenio}
     data = await _get(CONVENIO_ID_URL, params)
-    if isinstance(data, dict):
+    if isinstance(data, dict) and data:
         return _parse_convenio_detalhe(data)
-    if isinstance(data, list) and data:
+    if isinstance(data, list) and data and isinstance(data[0], dict):
         return _parse_convenio_detalhe(data[0])
     return None
 
@@ -2029,7 +2335,7 @@ async def detalhar_sancao(
         return None
     url = f"{db['url']}/{id_sancao}"
     data = await _get(url)
-    if isinstance(data, dict):
+    if isinstance(data, dict) and data:
         return _parse_sancao_detalhe(data, db["nome"])
     return None
 
@@ -2043,6 +2349,6 @@ async def buscar_nota_fiscal_chave(
         chave: Chave de acesso da nota fiscal.
     """
     data = await _get(NOTA_FISCAL_CHAVE_URL, {"chave": chave})
-    if isinstance(data, dict):
+    if isinstance(data, dict) and data:
         return _parse_nota_fiscal(data)
     return None
