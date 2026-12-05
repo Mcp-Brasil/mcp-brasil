@@ -8,6 +8,7 @@ Rules (ADR-001):
 from __future__ import annotations
 
 import logging
+import unicodedata
 
 from fastmcp import Context
 
@@ -15,15 +16,29 @@ from mcp_brasil._shared.formatting import format_number_br, markdown_table
 from mcp_brasil.exceptions import HttpClientError
 
 from . import client
-from .constants import BIOMAS, DEFAULT_LIMIT
+from .constants import BIOMAS, DEFAULT_LIMIT, DETER_LAYERS
 
 logger = logging.getLogger(__name__)
 
 _API_INDISPONIVEL = (
-    "A API do INPE (TerraBrasilis/BD Queimadas) está indisponível. "
-    "Os endpoints foram descontinuados. Dados de queimadas podem ser obtidos em: "
-    "https://data.inpe.br/queimadas/pages/secao_downloads/dados-abertos/"
+    "O serviço do INPE (TerraBrasilis / Programa Queimadas) está temporariamente "
+    "indisponível. Tente novamente em alguns instantes. "
+    "Consultas diretas também estão disponíveis em: "
+    "https://terrabrasilis.dpi.inpe.br/queimadas/portal/dados-abertos/"
 )
+
+
+def _normalize_bioma_name(bioma: str | None) -> str | None:
+    """Resolve biome code/name variations for display and DETER coverage checks."""
+    if not bioma:
+        return None
+    if bioma in BIOMAS:
+        return BIOMAS[bioma]
+    stripped = "".join(
+        ch for ch in unicodedata.normalize("NFKD", bioma) if not unicodedata.combining(ch)
+    )
+    key = stripped.strip().lower().replace("-", "_").replace(" ", "_")
+    return BIOMAS.get(key, bioma)
 
 
 async def buscar_focos_queimadas(
@@ -36,14 +51,14 @@ async def buscar_focos_queimadas(
 ) -> str:
     """Busca focos de queimadas detectados por satélite no Brasil.
 
-    Dados do BD Queimadas (INPE). Retorna informações sobre incêndios
+    Dados do Programa Queimadas (INPE). Retorna informações sobre incêndios
     detectados incluindo localização, satélite, bioma e risco de fogo.
 
     Args:
         estado: Sigla do estado com 2 letras (ex: PA, MT, AM). Opcional.
         data_inicio: Data inicial no formato YYYY-MM-DD. Opcional.
         data_fim: Data final no formato YYYY-MM-DD. Opcional.
-        satelite: Nome do satélite (ex: AQUA_M-T, NPP-375). Opcional.
+        satelite: Nome do satélite (ex: AQUA_M-T, NOAA-20). Opcional.
         limite: Número máximo de resultados (padrão: 50).
 
     Returns:
@@ -70,6 +85,8 @@ async def buscar_focos_queimadas(
             satelite=satelite,
             limite=limite,
         )
+    except ValueError as exc:
+        return f"Erro de validação: {exc}"
     except HttpClientError as exc:
         logger.warning("buscar_focos_queimadas failed: %s", exc)
         return _API_INDISPONIVEL
@@ -117,12 +134,12 @@ async def consultar_desmatamento(
     Args:
         bioma: Nome do bioma (ex: amazonia, cerrado). Opcional.
         estado: Sigla do estado com 2 letras (ex: PA, MT). Opcional.
-        ano: Ano de referência (ex: 2023). Opcional.
+        ano: Ano de referência (ex: 2024). Opcional.
 
     Returns:
         Tabela com dados de desmatamento.
     """
-    bioma_nome = BIOMAS.get(bioma, bioma) if bioma else None
+    bioma_nome = _normalize_bioma_name(bioma)
 
     filtros = []
     if bioma_nome:
@@ -141,6 +158,8 @@ async def consultar_desmatamento(
             estado=estado,
             ano=ano,
         )
+    except ValueError as exc:
+        return f"Erro de validação: {exc}"
     except HttpClientError as exc:
         logger.warning("consultar_desmatamento failed: %s", exc)
         return _API_INDISPONIVEL
@@ -155,7 +174,7 @@ async def consultar_desmatamento(
             str(d.ano),
             d.bioma,
             d.estado,
-            d.municipio,
+            d.municipio or "—",
             format_number_br(d.area_km2, 2),
         )
         for d in dados
@@ -178,7 +197,8 @@ async def alertas_deter(
     O DETER (Detecção de Desmatamento em Tempo Real) emite alertas
     diários de desmatamento e degradação florestal usando imagens de satélite.
 
-    Biomas disponíveis: amazonia, cerrado, mata_atlantica, caatinga, pampa, pantanal.
+    Biomas monitorados pelo DETER: amazonia, cerrado.
+    (Outros biomas não possuem monitoramento DETER — use consultar_desmatamento para PRODES.)
 
     Args:
         bioma: Nome do bioma (ex: amazonia, cerrado). Opcional.
@@ -189,7 +209,7 @@ async def alertas_deter(
     Returns:
         Tabela com alertas de desmatamento.
     """
-    bioma_nome = BIOMAS.get(bioma, bioma) if bioma else None
+    bioma_nome = _normalize_bioma_name(bioma)
 
     filtros = []
     if bioma_nome:
@@ -211,11 +231,20 @@ async def alertas_deter(
             data_inicio=data_inicio,
             data_fim=data_fim,
         )
+    except ValueError as exc:
+        return f"Erro de validação: {exc}"
     except HttpClientError as exc:
         logger.warning("alertas_deter failed: %s", exc)
         return _API_INDISPONIVEL
 
     if not alertas:
+        if bioma_nome and bioma_nome in BIOMAS.values() and bioma_nome not in DETER_LAYERS:
+            return (
+                f"O sistema DETER monitora apenas os biomas Amazônia e Cerrado "
+                f"(o bioma {bioma_nome} não possui cobertura DETER). "
+                "Para dados anuais de desmatamento neste bioma, "
+                "utilize consultar_desmatamento (PRODES)."
+            )
         return "Nenhum alerta DETER encontrado para os filtros informados."
 
     await ctx.info(f"{len(alertas)} alertas encontrados")
