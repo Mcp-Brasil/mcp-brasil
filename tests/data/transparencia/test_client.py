@@ -20,6 +20,9 @@ from mcp_brasil.data.transparencia.constants import (
     CONVENIOS_URL,
     DESPESAS_URL,
     EMENDAS_URL,
+    LICITACOES_ITENS_URL,
+    LICITACOES_POR_PROCESSO_URL,
+    LICITACOES_POR_UG_URL,
     LICITACOES_URL,
     NOTAS_FISCAIS_URL,
     PEP_URL,
@@ -30,7 +33,7 @@ from mcp_brasil.data.transparencia.constants import (
     SERVIDORES_URL,
     VIAGENS_URL,
 )
-from mcp_brasil.exceptions import AuthError
+from mcp_brasil.exceptions import AuthError, HttpClientError
 
 
 @pytest.fixture(autouse=True)
@@ -97,7 +100,7 @@ class TestBuscarContratos:
                 ],
             )
         )
-        result = await client.buscar_contratos("12345678000190")
+        result = await client.buscar_contratos("00.360.305/0001-04")
         assert len(result) == 1
         assert result[0].numero == "CT-001"
         assert result[0].valor_final == 120000.0
@@ -106,10 +109,55 @@ class TestBuscarContratos:
 
     @pytest.mark.asyncio
     @respx.mock
+    async def test_parses_real_contrato_dto_fields(self) -> None:
+        route = respx.get(CONTRATOS_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 77,
+                        "numero": "000122024",
+                        "objeto": "Prestação de serviços bancários",
+                        "valorInicialCompra": 1000.0,
+                        "valorFinalCompra": 2500.0,
+                        "dataInicioVigencia": "01/01/2024",
+                        "dataFimVigencia": "31/12/2024",
+                        "unidadeGestora": {"orgaoVinculado": {"nome": "Ministério da Fazenda"}},
+                        "fornecedor": {"razaoSocialReceita": "CAIXA ECONOMICA FEDERAL"},
+                    }
+                ],
+            )
+        )
+        result = await client.buscar_contratos("00.360.305/0001-04")
+        assert route.calls[0].request.url.params["cpfCnpj"] == "00360305000104"
+        assert len(result) == 1
+        assert result[0].valor_inicial == 1000.0
+        assert result[0].valor_final == 2500.0
+        assert result[0].orgao == "Ministério da Fazenda"
+        assert result[0].fornecedor == "CAIXA ECONOMICA FEDERAL"
+
+    @pytest.mark.asyncio
+    @respx.mock
     async def test_empty_response(self) -> None:
         respx.get(CONTRATOS_URL).mock(return_value=httpx.Response(200, json=[]))
         result = await client.buscar_contratos("00000000000000")
         assert result == []
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_200_body_returns_empty_list(self) -> None:
+        respx.get(CONTRATOS_URL).mock(return_value=httpx.Response(200, text=""))
+        result = await client.buscar_contratos("00360305000104")
+        assert result == []
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_http_400_raises_http_client_error(self) -> None:
+        respx.get(CONTRATOS_URL).mock(
+            return_value=httpx.Response(400, text="Parâmetro cpfCnpj inválido")
+        )
+        with pytest.raises(HttpClientError, match="HTTP 400"):
+            await client.buscar_contratos("00360305000161")
 
     @pytest.mark.asyncio
     @respx.mock
@@ -189,14 +237,51 @@ class TestBuscarServidores:
 
     @pytest.mark.asyncio
     @respx.mock
+    async def test_parses_cadastro_servidor_dto(self) -> None:
+        respx.get(SERVIDORES_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    {
+                        "servidor": {
+                            "idServidorAposentadoPensionista": 9988,
+                            "pessoa": {
+                                "cpfFormatado": "***.456.789-**",
+                                "nome": "JOAO SERVIDOR DTO",
+                            },
+                            "tipoServidor": "Civil",
+                            "situacao": "Ativo Permanente",
+                            "orgaoServidorExercicio": {"nome": "Ministério da Fazenda"},
+                        },
+                        "fichasCargoEfetivo": [{"cargo": "Auditor Fiscal"}],
+                    }
+                ],
+            )
+        )
+        result = await client.buscar_servidores(codigo_orgao_lotacao="25000")
+        assert len(result) == 1
+        assert result[0].id == 9988
+        assert result[0].cpf == "***.456.789-**"
+        assert result[0].nome == "JOAO SERVIDOR DTO"
+        assert result[0].orgao == "Ministério da Fazenda"
+
+    @pytest.mark.asyncio
+    @respx.mock
     async def test_by_nome(self) -> None:
         respx.get(SERVIDORES_URL).mock(return_value=httpx.Response(200, json=[]))
         result = await client.buscar_servidores(nome="Carlos")
         assert result == []
 
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_200_body_returns_empty_list(self) -> None:
+        respx.get(SERVIDORES_URL).mock(return_value=httpx.Response(200, text=""))
+        result = await client.buscar_servidores(codigo_orgao_lotacao="3")
+        assert result == []
+
 
 # ---------------------------------------------------------------------------
-# buscar_licitacoes
+# buscar_licitacoes / detalhar_licitacao / sub-endpoints
 # ---------------------------------------------------------------------------
 
 
@@ -225,6 +310,104 @@ class TestBuscarLicitacoes:
         assert len(result) == 1
         assert result[0].modalidade == "Pregão Eletrônico"
         assert result[0].orgao == "UFPI"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_parses_real_licitacao_dto(self) -> None:
+        respx.get(LICITACOES_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 555,
+                        "licitacao": {
+                            "numero": "000102024",
+                            "objeto": "Contratação de serviços de nuvem",
+                            "numeroProcesso": "23000.000001/2024-00",
+                        },
+                        "modalidadeLicitacao": "Pregão",
+                        "situacaoCompra": "Publicado",
+                        "valor": 950000.0,
+                        "dataAbertura": "10/05/2024",
+                        "unidadeGestora": {"nome": "UASG 150000"},
+                    }
+                ],
+            )
+        )
+        result = await client.buscar_licitacoes(codigo_orgao="26000")
+        assert len(result) == 1
+        assert result[0].numero == "000102024"
+        assert result[0].objeto == "Contratação de serviços de nuvem"
+        assert result[0].situacao == "Publicado"
+        assert result[0].valor_estimado == 950000.0
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_detalhar_licitacao_real_dto_and_empty_responses(self) -> None:
+        respx.get(f"{LICITACOES_URL}/555").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "id": 555,
+                    "licitacao": {
+                        "numero": "000102024",
+                        "objeto": "Contratação de serviços",
+                        "numeroProcesso": "23000.000001/2024-00",
+                    },
+                    "modalidadeLicitacao": "Pregão",
+                    "situacaoCompra": "Homologada",
+                    "valor": 120000.0,
+                    "dataResultadoCompra": "20/05/2024",
+                    "unidadeGestora": {"nome": "MEC"},
+                },
+            )
+        )
+        detail = await client.detalhar_licitacao(555)
+        assert detail is not None
+        assert detail.numero == "000102024"
+        assert detail.processo == "23000.000001/2024-00"
+        assert detail.situacao == "Homologada"
+        assert detail.valor_estimado == 120000.0
+
+        respx.get(f"{LICITACOES_URL}/1000").mock(return_value=httpx.Response(200, text=""))
+        assert await client.detalhar_licitacao(1000) is None
+
+        respx.get(f"{LICITACOES_URL}/1001").mock(return_value=httpx.Response(204))
+        assert await client.detalhar_licitacao(1001) is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_licitacoes_sub_endpoints_params(self) -> None:
+        proc_route = respx.get(LICITACOES_POR_PROCESSO_URL).mock(
+            return_value=httpx.Response(200, json=[])
+        )
+        await client.buscar_licitacao_por_processo("23000.000001/2024-00")
+        assert proc_route.calls[0].request.url.params["processo"] == "23000.000001/2024-00"
+        assert "pagina" not in proc_route.calls[0].request.url.params
+
+        ug_route = respx.get(LICITACOES_POR_UG_URL).mock(return_value=httpx.Response(200, json=[]))
+        await client.buscar_licitacao_por_ug("150000", "05", "000102024")
+        assert ug_route.calls[0].request.url.params["codigoModalidade"] == "05"
+        assert "pagina" not in ug_route.calls[0].request.url.params
+
+        itens_route = respx.get(LICITACOES_ITENS_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    {
+                        "descricao": "Notebook",
+                        "quantidade": 10,
+                        "valor": "4.500,00",
+                        "nome": "Tech LTDA",
+                    }
+                ],
+            )
+        )
+        itens = await client.buscar_itens_licitados(555)
+        assert itens_route.calls[0].request.url.params["id"] == "555"
+        assert len(itens) == 1
+        assert itens[0].valor_homologado == 4500.0
+        assert itens[0].fornecedor == "Tech LTDA"
 
 
 # ---------------------------------------------------------------------------
@@ -800,8 +983,9 @@ class TestConsultarBeneficioSocial:
 class TestConsultarCpf:
     @pytest.mark.asyncio
     @respx.mock
-    async def test_returns_parsed(self) -> None:
-        respx.get(PESSOAS_FISICAS_URL).mock(
+    async def test_returns_parsed_list_fallback(self) -> None:
+        assert PESSOAS_FISICAS_URL.endswith("/pessoa-fisica")
+        route = respx.get(PESSOAS_FISICAS_URL).mock(
             return_value=httpx.Response(
                 200,
                 json=[
@@ -814,16 +998,48 @@ class TestConsultarCpf:
                 ],
             )
         )
-        result = await client.consultar_cpf("12345678900")
+        result = await client.consultar_cpf("529.982.247-25")
+        assert route.calls[0].request.url.params["cpf"] == "52998224725"
+        assert "pagina" not in route.calls[0].request.url.params
         assert len(result) == 1
         assert result[0].nome == "Ana Souza"
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_empty(self) -> None:
+    async def test_returns_parsed_single_dto_object(self) -> None:
+        route = respx.get(PESSOAS_FISICAS_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "cpf": "***.982.247-**",
+                    "nome": "MARIA DA SILVA",
+                    "nis": "12345678901",
+                    "servidor": True,
+                    "favorecidoNovoBolsaFamilia": False,
+                    "favorecidoBpc": True,
+                    "sancionadoCEIS": False,
+                    "sancionadoCNEP": False,
+                    "sancionadoCEAF": False,
+                },
+            )
+        )
+        result = await client.consultar_cpf("52998224725")
+        assert "pagina" not in route.calls[0].request.url.params
+        assert len(result) == 1
+        assert result[0].nome == "MARIA DA SILVA"
+        assert result[0].nis == "12345678901"
+        assert result[0].tipo_vinculo == "Servidor ativo"
+        assert result[0].beneficios == "BPC"
+        assert result[0].sancoes == "Nenhuma"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_and_empty_200_body(self) -> None:
         respx.get(PESSOAS_FISICAS_URL).mock(return_value=httpx.Response(200, json=[]))
-        result = await client.consultar_cpf("00000000000")
-        assert result == []
+        assert await client.consultar_cpf("52998224725") == []
+
+        respx.get(PESSOAS_FISICAS_URL).mock(return_value=httpx.Response(200, text=""))
+        assert await client.consultar_cpf("52998224725") == []
 
 
 # ---------------------------------------------------------------------------
@@ -834,13 +1050,51 @@ class TestConsultarCpf:
 class TestConsultarCnpj:
     @pytest.mark.asyncio
     @respx.mock
-    async def test_returns_parsed(self) -> None:
+    async def test_returns_parsed_single_dto_object(self) -> None:
+        assert PESSOAS_JURIDICAS_URL.endswith("/pessoa-juridica")
+        route = respx.get(PESSOAS_JURIDICAS_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "cnpj": "00360305000104",
+                    "razaoSocial": "CAIXA ECONOMICA FEDERAL",
+                    "nomeFantasia": "CAIXA",
+                    "favorecidoDespesas": True,
+                    "possuiContratacao": True,
+                    "convenios": False,
+                    "favorecidoTransferencias": False,
+                    "sancionadoCEPIM": False,
+                    "sancionadoCEIS": False,
+                    "sancionadoCNEP": False,
+                    "sancionadoCEAF": False,
+                    "participanteLicitacao": True,
+                    "emitiuNFe": True,
+                    "beneficiadoRenunciaFiscal": False,
+                    "isentoImuneRenunciaFiscal": False,
+                    "habilitadoRenunciaFiscal": False,
+                },
+            )
+        )
+        result = await client.consultar_cnpj("00.360.305/0001-04")
+        assert route.calls[0].request.url.params["cnpj"] == "00360305000104"
+        assert "pagina" not in route.calls[0].request.url.params
+        assert len(result) == 1
+        assert result[0].razao_social == "CAIXA ECONOMICA FEDERAL"
+        assert result[0].nome_fantasia == "CAIXA"
+        assert result[0].sancoes == "Nenhuma"
+        assert result[0].contratos == "Sim"
+        assert "Possui contratação" in result[0].vinculos
+        assert "Emitiu NF-e" in result[0].vinculos
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_returns_parsed_list_fallback(self) -> None:
         respx.get(PESSOAS_JURIDICAS_URL).mock(
             return_value=httpx.Response(
                 200,
                 json=[
                     {
-                        "cnpj": "12345678000190",
+                        "cnpj": "11222333000181",
                         "razaoSocial": "Empresa Teste LTDA",
                         "sancoes": "Nenhuma",
                         "contratos": "3 contratos ativos",
@@ -848,9 +1102,44 @@ class TestConsultarCnpj:
                 ],
             )
         )
-        result = await client.consultar_cnpj("12345678000190")
+        result = await client.consultar_cnpj("11222333000181")
         assert len(result) == 1
         assert result[0].razao_social == "Empresa Teste LTDA"
+        assert result[0].contratos == "3 contratos ativos"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_sancoes_active_flags(self) -> None:
+        respx.get(PESSOAS_JURIDICAS_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "cnpj": "11222333000181",
+                    "razaoSocial": "Empresa Sancionada SA",
+                    "sancionadoCEIS": True,
+                    "sancionadoCNEP": True,
+                    "sancionadoCEPIM": False,
+                    "sancionadoCEAF": False,
+                    "possuiContratacao": False,
+                },
+            )
+        )
+        result = await client.consultar_cnpj("11222333000181")
+        assert len(result) == 1
+        assert result[0].sancoes == "CEIS, CNEP"
+        assert result[0].contratos == "Não"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_200_and_204_return_empty_list(self) -> None:
+        respx.get(PESSOAS_JURIDICAS_URL).mock(return_value=httpx.Response(200, text=""))
+        assert await client.consultar_cnpj("00360305000104") == []
+
+        respx.get(PESSOAS_JURIDICAS_URL).mock(return_value=httpx.Response(204))
+        assert await client.consultar_cnpj("00360305000104") == []
+
+        respx.get(PESSOAS_JURIDICAS_URL).mock(return_value=httpx.Response(200, json={}))
+        assert await client.consultar_cnpj("00360305000104") == []
 
 
 # ---------------------------------------------------------------------------
@@ -861,36 +1150,49 @@ class TestConsultarCnpj:
 class TestDetalharContrato:
     @pytest.mark.asyncio
     @respx.mock
-    async def test_returns_detail(self) -> None:
-        respx.get(f"{CONTRATO_DETALHE_URL}/123").mock(
+    async def test_returns_detail_using_id_query_param(self) -> None:
+        route = respx.get(CONTRATO_DETALHE_URL).mock(
             return_value=httpx.Response(
                 200,
                 json={
                     "id": 123,
                     "numero": "CT-DETAIL",
                     "objeto": "Serviço completo",
-                    "valorInicial": 100000.0,
-                    "valorFinal": 150000.0,
+                    "valorInicialCompra": 100000.0,
+                    "valorFinalCompra": 150000.0,
                     "dataInicioVigencia": "01/01/2024",
                     "dataFimVigencia": "31/12/2024",
                     "unidadeGestora": {"nome": "MEC"},
                     "fornecedor": {"nome": "Fornecedor Detail"},
                     "modalidadeCompra": "Pregão",
-                    "situacao": "Ativo",
+                    "situacaoContrato": "Ativo",
+                    "compra": {"numero": "000052024"},
                 },
             )
         )
         result = await client.detalhar_contrato(123)
+        assert str(route.calls[0].request.url).endswith("/contratos/id?id=123")
         assert result is not None
         assert result.numero == "CT-DETAIL"
+        assert result.valor_inicial == 100000.0
+        assert result.valor_final == 150000.0
         assert result.modalidade == "Pregão"
+        assert result.situacao == "Ativo"
+        assert result.licitacao == "000052024"
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_not_found(self) -> None:
-        respx.get(f"{CONTRATO_DETALHE_URL}/999").mock(return_value=httpx.Response(200, json=[]))
-        result = await client.detalhar_contrato(999)
+    async def test_not_found_empty_list_or_empty_200_body(self) -> None:
+        route = respx.get(CONTRATO_DETALHE_URL).mock(return_value=httpx.Response(200, text=""))
+        result = await client.detalhar_contrato(1000)
+        assert route.calls[0].request.url.params["id"] == "1000"
         assert result is None
+
+        respx.get(CONTRATO_DETALHE_URL).mock(return_value=httpx.Response(204))
+        assert await client.detalhar_contrato(1000) is None
+
+        respx.get(CONTRATO_DETALHE_URL).mock(return_value=httpx.Response(200, json=[]))
+        assert await client.detalhar_contrato(999) is None
 
 
 # ---------------------------------------------------------------------------
@@ -927,7 +1229,39 @@ class TestDetalharServidor:
 
     @pytest.mark.asyncio
     @respx.mock
+    async def test_returns_detail_cadastro_servidor_dto(self) -> None:
+        respx.get(f"{SERVIDOR_DETALHE_URL}/77").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "servidor": {
+                        "id": 77,
+                        "pessoa": {"cpfFormatado": "***.111.222-**", "nome": "SERVIDOR DTO"},
+                        "tipoServidor": "Civil",
+                        "situacao": "Ativo Permanente",
+                        "orgaoServidorLotacao": {"nome": "AGU"},
+                        "funcao": {
+                            "codigoFuncaoCargo": "DAS1014",
+                            "descricaoFuncaoCargo": "Coordenador-Geral",
+                        },
+                    },
+                    "fichasCargoEfetivo": [{"cargo": "Procurador Federal"}],
+                },
+            )
+        )
+        result = await client.detalhar_servidor(77)
+        assert result is not None
+        assert result.nome == "SERVIDOR DTO"
+        assert result.cpf == "***.111.222-**"
+        assert result.orgao == "AGU"
+        assert result.cargo == "Procurador Federal"
+        assert result.funcao == "Coordenador-Geral"
+
+    @pytest.mark.asyncio
+    @respx.mock
     async def test_not_found(self) -> None:
         respx.get(f"{SERVIDOR_DETALHE_URL}/999").mock(return_value=httpx.Response(200, json=[]))
-        result = await client.detalhar_servidor(999)
-        assert result is None
+        assert await client.detalhar_servidor(999) is None
+
+        respx.get(f"{SERVIDOR_DETALHE_URL}/1000").mock(return_value=httpx.Response(200, text=""))
+        assert await client.detalhar_servidor(1000) is None

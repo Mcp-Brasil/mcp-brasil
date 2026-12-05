@@ -7,11 +7,86 @@ Rules (ADR-001):
 
 from __future__ import annotations
 
+import re
+
 from mcp_brasil._shared.formatting import format_brl, markdown_table, truncate_list
+from mcp_brasil._shared.validators import validate_cnpj, validate_cpf
 from mcp_brasil.exceptions import HttpClientError
 
 from . import client
 from .constants import DEFAULT_PAGE_SIZE
+
+_NON_DIGITS_RE = re.compile(r"\D")
+_HTTP_STATUS_RE = re.compile(r"^HTTP (\d{3})\b(?:\s+from\s+\S+?:\s*(.*))?", re.DOTALL)
+
+
+def _validate_cnpj_param(cnpj: str) -> str | None:
+    """Return a PT-BR validation error message if *cnpj* is invalid, else None."""
+    digits = _NON_DIGITS_RE.sub("", cnpj)
+    if len(digits) != 14:
+        return (
+            f"CNPJ inválido: '{cnpj}'. "
+            f"O CNPJ deve conter exatamente 14 dígitos (recebido: {len(digits)})."
+        )
+    if not validate_cnpj(cnpj):
+        return (
+            f"CNPJ inválido: '{cnpj}'. "
+            "Dígitos verificadores inválidos — verifique o número informado."
+        )
+    return None
+
+
+def _validate_cpf_param(cpf: str) -> str | None:
+    """Return a PT-BR validation error message if *cpf* is invalid, else None."""
+    digits = _NON_DIGITS_RE.sub("", cpf)
+    if len(digits) != 11:
+        return (
+            f"CPF inválido: '{cpf}'. "
+            f"O CPF deve conter exatamente 11 dígitos (recebido: {len(digits)})."
+        )
+    if not validate_cpf(cpf):
+        return (
+            f"CPF inválido: '{cpf}'. "
+            "Dígitos verificadores inválidos — verifique o número informado."
+        )
+    return None
+
+
+def _validate_cpf_or_cnpj_param(cpf_cnpj: str) -> str | None:
+    """Validate a value that must be either an 11-digit CPF or a 14-digit CNPJ."""
+    digits = _NON_DIGITS_RE.sub("", cpf_cnpj)
+    if len(digits) == 11:
+        return _validate_cpf_param(cpf_cnpj)
+    if len(digits) == 14:
+        return _validate_cnpj_param(cpf_cnpj)
+    return (
+        f"CPF ou CNPJ inválido: '{cpf_cnpj}'. "
+        "Informe um CPF válido (11 dígitos) ou CNPJ válido (14 dígitos)."
+    )
+
+
+def _format_http_error(exc: HttpClientError, context: str) -> str:
+    """Format HttpClientError into an actionable PT-BR message without masking HTTP 400."""
+    msg = str(exc)
+    match = _HTTP_STATUS_RE.match(msg)
+    status = int(match.group(1)) if match else None
+    detail = (match.group(2) or "").strip() if match else ""
+
+    if status == 400:
+        detail_suffix = f" Detalhe da API: {detail}" if detail else ""
+        return (
+            f"Parâmetro inválido ao {context} (HTTP 400 — rejeitado pela API do "
+            f"Portal da Transparência).{detail_suffix}"
+        )
+    if status in (401, 403):
+        return (
+            f"Acesso negado ao {context} (HTTP {status}). "
+            "Verifique a chave TRANSPARENCIA_API_KEY e suas permissões em "
+            "portaldatransparencia.gov.br."
+        )
+    if status == 404:
+        return f"Recurso não encontrado ao {context} (HTTP 404)."
+    return f"Erro ao {context}: {msg}"
 
 
 def _pagination_hint(count: int, pagina: int) -> str:
@@ -36,7 +111,14 @@ async def buscar_contratos(cpf_cnpj: str, pagina: int = 1) -> str:
     Returns:
         Tabela com contratos encontrados.
     """
-    contratos = await client.buscar_contratos(cpf_cnpj, pagina)
+    if err := _validate_cpf_or_cnpj_param(cpf_cnpj):
+        return err
+
+    try:
+        contratos = await client.buscar_contratos(cpf_cnpj, pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar contratos para '{cpf_cnpj}'")
+
     if not contratos:
         return f"Nenhum contrato encontrado para o CPF/CNPJ '{cpf_cnpj}'."
 
@@ -78,9 +160,13 @@ async def consultar_despesas(
     Returns:
         Tabela com despesas encontradas.
     """
-    despesas = await client.consultar_despesas(
-        mes_ano_inicio, mes_ano_fim, codigo_favorecido, pagina
-    )
+    try:
+        despesas = await client.consultar_despesas(
+            mes_ano_inicio, mes_ano_fim, codigo_favorecido, pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "consultar despesas")
+
     if not despesas:
         return "Nenhuma despesa encontrada para os parâmetros informados."
 
@@ -132,15 +218,22 @@ async def buscar_servidores(
             "Exemplos de códigos SIAPE: '3' (AGU), '26246' (UFPI), '25000' (MEC)."
         )
 
-    servidores = await client.buscar_servidores(
-        cpf=cpf,
-        nome=nome,
-        codigo_orgao_lotacao=codigo_orgao_lotacao,
-        codigo_orgao_exercicio=codigo_orgao_exercicio,
-        pagina=pagina,
-    )
+    if cpf and (err := _validate_cpf_param(cpf)):
+        return err
+
+    try:
+        servidores = await client.buscar_servidores(
+            cpf=cpf,
+            nome=nome,
+            codigo_orgao_lotacao=codigo_orgao_lotacao,
+            codigo_orgao_exercicio=codigo_orgao_exercicio,
+            pagina=pagina,
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar servidores")
+
+    busca = cpf or nome or codigo_orgao_lotacao or codigo_orgao_exercicio
     if not servidores:
-        busca = cpf or nome
         return f"Nenhum servidor encontrado para '{busca}'."
 
     rows = [
@@ -153,7 +246,6 @@ async def buscar_servidores(
         )
         for s in servidores
     ]
-    busca = cpf or nome
     header = f"Servidores encontrados para '{busca}' (página {pagina}):\n\n"
     table = header + markdown_table(["CPF", "Nome", "Tipo", "Situação", "Órgão"], rows)
     return table + _pagination_hint(len(servidores), pagina)
@@ -179,12 +271,16 @@ async def buscar_licitacoes(
     Returns:
         Tabela com licitações encontradas.
     """
-    licitacoes = await client.buscar_licitacoes(
-        codigo_orgao=codigo_orgao,
-        data_inicial=data_inicial,
-        data_final=data_final,
-        pagina=pagina,
-    )
+    try:
+        licitacoes = await client.buscar_licitacoes(
+            codigo_orgao=codigo_orgao,
+            data_inicial=data_inicial,
+            data_final=data_final,
+            pagina=pagina,
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar licitações")
+
     if not licitacoes:
         return "Nenhuma licitação encontrada para os parâmetros informados."
 
@@ -230,7 +326,10 @@ async def consultar_bolsa_familia(
         return "Informe o código IBGE do município ou o NIS do beneficiário."
 
     if nis:
-        sacados = await client.consultar_bolsa_familia_nis(mes_ano, nis, pagina)
+        try:
+            sacados = await client.consultar_bolsa_familia_nis(mes_ano, nis, pagina)
+        except HttpClientError as exc:
+            return _format_http_error(exc, f"consultar Bolsa Família para NIS '{nis}'")
         if not sacados:
             return f"Nenhum dado encontrado para NIS '{nis}' em {mes_ano}."
         rows = [
@@ -249,7 +348,10 @@ async def consultar_bolsa_familia(
         return table + _pagination_hint(len(sacados), pagina)
 
     assert codigo_ibge is not None
-    municipios = await client.consultar_bolsa_familia_municipio(mes_ano, codigo_ibge, pagina)
+    try:
+        municipios = await client.consultar_bolsa_familia_municipio(mes_ano, codigo_ibge, pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"consultar Bolsa Família para município '{codigo_ibge}'")
     if not municipios:
         return f"Nenhum dado encontrado para município {codigo_ibge} em {mes_ano}."
     rows = [
@@ -292,7 +394,19 @@ async def buscar_sancoes(
     Returns:
         Sanções encontradas agrupadas por base.
     """
-    sancoes = await client.buscar_sancoes(consulta, bases, pagina)
+    stripped = consulta.strip().replace(".", "").replace("-", "").replace("/", "")
+    if (
+        stripped.isdigit()
+        and len(stripped) in (11, 14)
+        and (err := _validate_cpf_or_cnpj_param(consulta))
+    ):
+        return err
+
+    try:
+        sancoes = await client.buscar_sancoes(consulta, bases, pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar sanções para '{consulta}'")
+
     if not sancoes:
         bases_str = ", ".join(bases) if bases else "CEIS, CNEP, CEPIM, CEAF"
         return f"Nenhuma sanção encontrada para '{consulta}' nas bases: {bases_str}."
@@ -333,7 +447,11 @@ async def buscar_emendas(
     Returns:
         Tabela com emendas encontradas.
     """
-    emendas = await client.buscar_emendas(ano=ano, nome_autor=nome_autor, pagina=pagina)
+    try:
+        emendas = await client.buscar_emendas(ano=ano, nome_autor=nome_autor, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar emendas")
+
     if not emendas:
         return "Nenhuma emenda encontrada para os parâmetros informados."
 
@@ -367,7 +485,14 @@ async def consultar_viagens(cpf: str, pagina: int = 1) -> str:
     Returns:
         Tabela com viagens encontradas.
     """
-    viagens = await client.consultar_viagens(cpf, pagina)
+    if err := _validate_cpf_param(cpf):
+        return err
+
+    try:
+        viagens = await client.consultar_viagens(cpf, pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"consultar viagens para CPF '{cpf}'")
+
     if not viagens:
         return f"Nenhuma viagem encontrada para o CPF '{cpf}'."
 
@@ -408,7 +533,13 @@ async def buscar_convenios(
     Returns:
         Tabela com convênios encontrados.
     """
-    convenios = await client.buscar_convenios(orgao=orgao, convenente=convenente, pagina=pagina)
+    try:
+        convenios = await client.buscar_convenios(
+            orgao=orgao, convenente=convenente, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar convênios")
+
     if not convenios:
         return "Nenhum convênio encontrado para os parâmetros informados."
 
@@ -453,13 +584,20 @@ async def buscar_cartoes_pagamento(
     Returns:
         Tabela com pagamentos encontrados.
     """
-    cartoes = await client.buscar_cartoes_pagamento(
-        cpf_portador=cpf_portador,
-        codigo_orgao=codigo_orgao,
-        mes_ano_inicio=mes_ano_inicio,
-        mes_ano_fim=mes_ano_fim,
-        pagina=pagina,
-    )
+    if cpf_portador and (err := _validate_cpf_param(cpf_portador)):
+        return err
+
+    try:
+        cartoes = await client.buscar_cartoes_pagamento(
+            cpf_portador=cpf_portador,
+            codigo_orgao=codigo_orgao,
+            mes_ano_inicio=mes_ano_inicio,
+            mes_ano_fim=mes_ano_fim,
+            pagina=pagina,
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar cartões de pagamento")
+
     if not cartoes:
         return "Nenhum pagamento com cartão encontrado para os parâmetros informados."
 
@@ -502,7 +640,14 @@ async def buscar_pep(
     if not cpf and not nome:
         return "Informe CPF ou nome para buscar Pessoas Expostas Politicamente."
 
-    peps = await client.buscar_pep(cpf=cpf, nome=nome, pagina=pagina)
+    if cpf and (err := _validate_cpf_param(cpf)):
+        return err
+
+    try:
+        peps = await client.buscar_pep(cpf=cpf, nome=nome, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar PEPs")
+
     if not peps:
         busca = cpf or nome
         return f"Nenhuma PEP encontrada para '{busca}'."
@@ -542,9 +687,16 @@ async def buscar_acordos_leniencia(
     Returns:
         Tabela com acordos encontrados.
     """
-    acordos = await client.buscar_acordos_leniencia(
-        nome_empresa=nome_empresa, cnpj=cnpj, pagina=pagina
-    )
+    if cnpj and (err := _validate_cnpj_param(cnpj)):
+        return err
+
+    try:
+        acordos = await client.buscar_acordos_leniencia(
+            nome_empresa=nome_empresa, cnpj=cnpj, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar acordos de leniência")
+
     if not acordos:
         return "Nenhum acordo de leniência encontrado para os parâmetros informados."
 
@@ -586,12 +738,19 @@ async def buscar_notas_fiscais(
     Returns:
         Tabela com notas fiscais encontradas.
     """
-    notas = await client.buscar_notas_fiscais(
-        cnpj_emitente=cnpj_emitente,
-        data_emissao_de=data_emissao_de,
-        data_emissao_ate=data_emissao_ate,
-        pagina=pagina,
-    )
+    if cnpj_emitente and (err := _validate_cnpj_param(cnpj_emitente)):
+        return err
+
+    try:
+        notas = await client.buscar_notas_fiscais(
+            cnpj_emitente=cnpj_emitente,
+            data_emissao_de=data_emissao_de,
+            data_emissao_ate=data_emissao_ate,
+            pagina=pagina,
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar notas fiscais")
+
     if not notas:
         return "Nenhuma nota fiscal encontrada para os parâmetros informados."
 
@@ -636,9 +795,16 @@ async def consultar_beneficio_social(
     if not cpf and not nis:
         return "Informe CPF ou NIS do beneficiário."
 
-    beneficios = await client.consultar_beneficio_social(
-        cpf=cpf, nis=nis, mes_ano=mes_ano, pagina=pagina
-    )
+    if cpf and (err := _validate_cpf_param(cpf)):
+        return err
+
+    try:
+        beneficios = await client.consultar_beneficio_social(
+            cpf=cpf, nis=nis, mes_ano=mes_ano, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "consultar benefícios sociais")
+
     if not beneficios:
         busca = cpf or nis
         return f"Nenhum benefício social encontrado para '{busca}'."
@@ -675,22 +841,33 @@ async def consultar_cpf(cpf: str, pagina: int = 1) -> str:
     Returns:
         Informações sobre vínculos encontrados.
     """
-    vinculos = await client.consultar_cpf(cpf, pagina)
+    if err := _validate_cpf_param(cpf):
+        return err
+
+    try:
+        vinculos = await client.consultar_cpf(cpf, pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"consultar CPF '{cpf}'")
+
     if not vinculos:
         return f"Nenhum vínculo encontrado para o CPF '{cpf}'."
 
     items: list[str] = []
     for v in vinculos:
         parts = [f"**{v.nome or '—'}** (CPF: {v.cpf or '—'})"]
+        if v.nis:
+            parts.append(f"  NIS: {v.nis}")
         if v.tipo_vinculo:
             parts.append(f"  Tipo: {v.tipo_vinculo}")
         if v.orgao:
             parts.append(f"  Órgão: {v.orgao}")
         if v.beneficios:
             parts.append(f"  Benefícios: {v.beneficios}")
+        if v.sancoes:
+            parts.append(f"  Sanções: {v.sancoes}")
         items.append("\n".join(parts))
 
-    header = f"Vínculos do CPF {cpf} ({len(vinculos)} resultado(s), página {pagina}):\n\n"
+    header = f"Vínculos do CPF {cpf} ({len(vinculos)} resultado(s)):\n\n"
     result = header + truncate_list(items, max_items=30)
     return result + _pagination_hint(len(vinculos), pagina)
 
@@ -708,29 +885,31 @@ async def consultar_cnpj(cnpj: str, pagina: int = 1) -> str:
     Returns:
         Informações sobre vínculos encontrados.
     """
+    if err := _validate_cnpj_param(cnpj):
+        return err
+
     try:
         vinculos = await client.consultar_cnpj(cnpj, pagina)
     except HttpClientError as exc:
-        if "403" in str(exc):
-            return (
-                f"Acesso negado ao consultar CNPJ '{cnpj}'. "
-                "A chave API pode não ter permissão para o endpoint de pessoas jurídicas. "
-                "Verifique as permissões em portaldatransparencia.gov.br."
-            )
-        return f"Erro ao consultar CNPJ '{cnpj}': {exc}"
+        return _format_http_error(exc, f"consultar CNPJ '{cnpj}'")
+
     if not vinculos:
         return f"Nenhum vínculo encontrado para o CNPJ '{cnpj}'."
 
     items: list[str] = []
     for v in vinculos:
         parts = [f"**{v.razao_social or '—'}** (CNPJ: {v.cnpj or '—'})"]
+        if v.nome_fantasia:
+            parts.append(f"  Nome fantasia: {v.nome_fantasia}")
         if v.sancoes:
             parts.append(f"  Sanções: {v.sancoes}")
         if v.contratos:
             parts.append(f"  Contratos: {v.contratos}")
+        if v.vinculos:
+            parts.append(f"  Vínculos: {', '.join(v.vinculos)}")
         items.append("\n".join(parts))
 
-    header = f"Vínculos do CNPJ {cnpj} ({len(vinculos)} resultado(s), página {pagina}):\n\n"
+    header = f"Vínculos do CNPJ {cnpj} ({len(vinculos)} resultado(s)):\n\n"
     result = header + truncate_list(items, max_items=30)
     return result + _pagination_hint(len(vinculos), pagina)
 
@@ -747,7 +926,11 @@ async def detalhar_contrato(id_contrato: int) -> str:
     Returns:
         Detalhes do contrato.
     """
-    contrato = await client.detalhar_contrato(id_contrato)
+    try:
+        contrato = await client.detalhar_contrato(id_contrato)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"detalhar contrato {id_contrato}")
+
     if not contrato:
         return f"Contrato com ID {id_contrato} não encontrado."
 
@@ -779,7 +962,11 @@ async def detalhar_servidor(id_servidor: int) -> str:
     Returns:
         Detalhes do servidor.
     """
-    servidor = await client.detalhar_servidor(id_servidor)
+    try:
+        servidor = await client.detalhar_servidor(id_servidor)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"detalhar servidor {id_servidor}")
+
     if not servidor:
         return f"Servidor com ID {id_servidor} não encontrado."
 
@@ -834,9 +1021,13 @@ async def buscar_imoveis_funcionais(
     Returns:
         Tabela com imóveis encontrados.
     """
-    imoveis = await client.buscar_imoveis_funcionais(
-        regiao=regiao, cep=cep, endereco=endereco, pagina=pagina
-    )
+    try:
+        imoveis = await client.buscar_imoveis_funcionais(
+            regiao=regiao, cep=cep, endereco=endereco, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar imóveis funcionais")
+
     if not imoveis:
         return "Nenhum imóvel funcional encontrado para os parâmetros informados."
 
@@ -874,7 +1065,14 @@ async def buscar_permissionarios_imoveis(
     Returns:
         Tabela com permissionários encontrados.
     """
-    perms = await client.buscar_permissionarios(cpf=cpf, orgao=codigo_orgao, pagina=pagina)
+    if cpf and (err := _validate_cpf_param(cpf)):
+        return err
+
+    try:
+        perms = await client.buscar_permissionarios(cpf=cpf, orgao=codigo_orgao, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar permissionários de imóveis")
+
     if not perms:
         return "Nenhum permissionário encontrado para os parâmetros informados."
 
@@ -913,9 +1111,16 @@ async def buscar_renuncias_fiscais(
     Returns:
         Tabela com renúncias encontradas.
     """
-    renuncias = await client.buscar_renuncias_fiscais(
-        cnpj=cnpj, uf=uf, codigo_ibge=codigo_ibge, pagina=pagina
-    )
+    if cnpj and (err := _validate_cnpj_param(cnpj)):
+        return err
+
+    try:
+        renuncias = await client.buscar_renuncias_fiscais(
+            cnpj=cnpj, uf=uf, codigo_ibge=codigo_ibge, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar renúncias fiscais")
+
     if not renuncias:
         return "Nenhuma renúncia fiscal encontrada para os parâmetros informados."
 
@@ -956,7 +1161,16 @@ async def buscar_empresas_beneficios_fiscais(
     Returns:
         Tabela com empresas encontradas.
     """
-    empresas = await client.buscar_empresas_beneficios_fiscais(cnpj=cnpj, tipo=tipo, pagina=pagina)
+    if cnpj and (err := _validate_cnpj_param(cnpj)):
+        return err
+
+    try:
+        empresas = await client.buscar_empresas_beneficios_fiscais(
+            cnpj=cnpj, tipo=tipo, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar empresas com benefícios fiscais")
+
     if not empresas:
         return f"Nenhuma empresa ({tipo}) encontrada para os parâmetros informados."
 
@@ -993,7 +1207,11 @@ async def listar_orgaos(
     Returns:
         Tabela com órgãos encontrados.
     """
-    orgaos = await client.listar_orgaos(tipo=tipo, pagina=pagina)
+    try:
+        orgaos = await client.listar_orgaos(tipo=tipo, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"listar órgãos {tipo.upper()}")
+
     if not orgaos:
         return f"Nenhum órgão {tipo.upper()} encontrado."
 
@@ -1032,7 +1250,11 @@ async def consultar_coronavirus_transferencias(
     Returns:
         Tabela com transferências encontradas.
     """
-    transf = await client.consultar_coronavirus_transferencias(mes_ano=mes_ano, pagina=pagina)
+    try:
+        transf = await client.consultar_coronavirus_transferencias(mes_ano=mes_ano, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, "consultar transferências COVID-19")
+
     if not transf:
         return "Nenhuma transferência COVID-19 encontrada."
 
@@ -1067,7 +1289,11 @@ async def consultar_coronavirus_despesas(
     Returns:
         Tabela com despesas encontradas.
     """
-    despesas = await client.consultar_coronavirus_despesas(mes_ano=mes_ano, pagina=pagina)
+    try:
+        despesas = await client.consultar_coronavirus_despesas(mes_ano=mes_ano, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, "consultar despesas COVID-19")
+
     if not despesas:
         return "Nenhuma despesa COVID-19 encontrada."
 
@@ -1107,12 +1333,16 @@ async def buscar_viagens_orgao(
     Returns:
         Tabela com viagens encontradas.
     """
-    viagens = await client.buscar_viagens_orgao(
-        codigo_orgao=codigo_orgao,
-        data_ida_de=data_ida_de,
-        data_ida_ate=data_ida_ate,
-        pagina=pagina,
-    )
+    try:
+        viagens = await client.buscar_viagens_orgao(
+            codigo_orgao=codigo_orgao,
+            data_ida_de=data_ida_de,
+            data_ida_ate=data_ida_ate,
+            pagina=pagina,
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar viagens por órgão")
+
     if not viagens:
         return "Nenhuma viagem encontrada para os parâmetros informados."
 
@@ -1143,7 +1373,11 @@ async def detalhar_viagem(id_viagem: int) -> str:
     Returns:
         Detalhes da viagem.
     """
-    viagem = await client.detalhar_viagem(id_viagem)
+    try:
+        viagem = await client.detalhar_viagem(id_viagem)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"detalhar viagem {id_viagem}")
+
     if not viagem:
         return f"Viagem com ID {id_viagem} não encontrada."
 
@@ -1183,9 +1417,16 @@ async def buscar_remuneracoes_servidores(
     if not cpf and not codigo_orgao:
         return "Informe CPF ou código de órgão para buscar remunerações."
 
-    remuneracoes = await client.buscar_remuneracoes_servidores(
-        cpf=cpf, codigo_orgao=codigo_orgao, pagina=pagina
-    )
+    if cpf and (err := _validate_cpf_param(cpf)):
+        return err
+
+    try:
+        remuneracoes = await client.buscar_remuneracoes_servidores(
+            cpf=cpf, codigo_orgao=codigo_orgao, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar remunerações de servidores")
+
     if not remuneracoes:
         return "Nenhuma remuneração encontrada para os parâmetros informados."
 
@@ -1219,7 +1460,13 @@ async def buscar_servidores_por_orgao(
     Returns:
         Tabela com dados agregados.
     """
-    agregados = await client.buscar_servidores_por_orgao(codigo_orgao=codigo_orgao, pagina=pagina)
+    try:
+        agregados = await client.buscar_servidores_por_orgao(
+            codigo_orgao=codigo_orgao, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar servidores do órgão '{codigo_orgao}'")
+
     if not agregados:
         return f"Nenhum dado encontrado para o órgão '{codigo_orgao}'."
 
@@ -1251,7 +1498,11 @@ async def listar_funcoes_cargos(
     Returns:
         Tabela com funções e cargos encontrados.
     """
-    funcoes = await client.listar_funcoes_cargos(codigo_orgao=codigo_orgao, pagina=pagina)
+    try:
+        funcoes = await client.listar_funcoes_cargos(codigo_orgao=codigo_orgao, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, "listar funções e cargos")
+
     if not funcoes:
         return "Nenhuma função/cargo encontrado para os parâmetros informados."
 
@@ -1294,9 +1545,16 @@ async def consultar_seguro_defeso(
     if not codigo_ibge and not cpf and not nis:
         return "Informe código IBGE do município, CPF ou NIS do beneficiário."
 
-    dados = await client.consultar_seguro_defeso(
-        mes_ano=mes_ano, codigo_ibge=codigo_ibge, cpf=cpf, nis=nis, pagina=pagina
-    )
+    if cpf and (err := _validate_cpf_param(cpf)):
+        return err
+
+    try:
+        dados = await client.consultar_seguro_defeso(
+            mes_ano=mes_ano, codigo_ibge=codigo_ibge, cpf=cpf, nis=nis, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "consultar seguro-defeso")
+
     if not dados:
         return "Nenhum dado de seguro-defeso encontrado."
 
@@ -1340,9 +1598,16 @@ async def consultar_garantia_safra(
     if not codigo_ibge and not cpf and not nis:
         return "Informe código IBGE do município, CPF ou NIS do beneficiário."
 
-    dados = await client.consultar_garantia_safra(
-        mes_ano=mes_ano, codigo_ibge=codigo_ibge, cpf=cpf, nis=nis, pagina=pagina
-    )
+    if cpf and (err := _validate_cpf_param(cpf)):
+        return err
+
+    try:
+        dados = await client.consultar_garantia_safra(
+            mes_ano=mes_ano, codigo_ibge=codigo_ibge, cpf=cpf, nis=nis, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "consultar garantia-safra")
+
     if not dados:
         return "Nenhum dado de garantia-safra encontrado."
 
@@ -1386,9 +1651,16 @@ async def consultar_peti(
     if not codigo_ibge and not cpf and not nis:
         return "Informe código IBGE do município, CPF ou NIS do beneficiário."
 
-    dados = await client.consultar_peti(
-        mes_ano=mes_ano, codigo_ibge=codigo_ibge, cpf=cpf, nis=nis, pagina=pagina
-    )
+    if cpf and (err := _validate_cpf_param(cpf)):
+        return err
+
+    try:
+        dados = await client.consultar_peti(
+            mes_ano=mes_ano, codigo_ibge=codigo_ibge, cpf=cpf, nis=nis, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "consultar PETI")
+
     if not dados:
         return "Nenhum dado do PETI encontrado."
 
@@ -1419,7 +1691,11 @@ async def detalhar_licitacao(id_licitacao: int) -> str:
     Returns:
         Detalhes da licitação.
     """
-    lic = await client.detalhar_licitacao(id_licitacao)
+    try:
+        lic = await client.detalhar_licitacao(id_licitacao)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"detalhar licitação {id_licitacao}")
+
     if not lic:
         return f"Licitação com ID {id_licitacao} não encontrada."
 
@@ -1450,9 +1726,13 @@ async def buscar_licitacao_por_processo(
     Returns:
         Tabela com licitações encontradas.
     """
-    licitacoes = await client.buscar_licitacao_por_processo(
-        numero_processo=numero_processo, pagina=pagina
-    )
+    try:
+        licitacoes = await client.buscar_licitacao_por_processo(
+            numero_processo=numero_processo, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar licitação do processo '{numero_processo}'")
+
     if not licitacoes:
         return f"Nenhuma licitação encontrada para o processo '{numero_processo}'."
 
@@ -1488,9 +1768,13 @@ async def buscar_participantes_licitacao(
     Returns:
         Tabela com participantes encontrados.
     """
-    participantes = await client.buscar_participantes_licitacao(
-        id_licitacao=id_licitacao, pagina=pagina
-    )
+    try:
+        participantes = await client.buscar_participantes_licitacao(
+            id_licitacao=id_licitacao, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar participantes da licitação {id_licitacao}")
+
     if not participantes:
         return f"Nenhum participante encontrado para a licitação {id_licitacao}."
 
@@ -1516,8 +1800,11 @@ async def listar_modalidades_licitacao() -> str:
     Returns:
         Lista de modalidades de licitação.
     """
+    try:
+        modalidades = await client.listar_modalidades_licitacao()
+    except HttpClientError as exc:
+        return _format_http_error(exc, "listar modalidades de licitação")
 
-    modalidades = await client.listar_modalidades_licitacao()
     if not modalidades:
         return "Nenhuma modalidade de licitação encontrada."
 
@@ -1548,7 +1835,11 @@ async def buscar_itens_licitados(
     Returns:
         Tabela com itens licitados.
     """
-    itens = await client.buscar_itens_licitados(id_licitacao=id_licitacao, pagina=pagina)
+    try:
+        itens = await client.buscar_itens_licitados(id_licitacao=id_licitacao, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar itens da licitação {id_licitacao}")
+
     if not itens:
         return f"Nenhum item encontrado para a licitação {id_licitacao}."
 
@@ -1585,7 +1876,11 @@ async def buscar_empenhos_licitacao(
     Returns:
         Tabela com empenhos encontrados.
     """
-    empenhos = await client.buscar_empenhos_licitacao(id_licitacao=id_licitacao, pagina=pagina)
+    try:
+        empenhos = await client.buscar_empenhos_licitacao(id_licitacao=id_licitacao, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar empenhos da licitação {id_licitacao}")
+
     if not empenhos:
         return f"Nenhum empenho encontrado para a licitação {id_licitacao}."
 
@@ -1619,7 +1914,13 @@ async def buscar_contratos_licitacao(
     Returns:
         Tabela com contratos encontrados.
     """
-    contratos = await client.buscar_contratos_licitacao(id_licitacao=id_licitacao, pagina=pagina)
+    try:
+        contratos = await client.buscar_contratos_licitacao(
+            id_licitacao=id_licitacao, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar contratos da licitação {id_licitacao}")
+
     if not contratos:
         return f"Nenhum contrato encontrado para a licitação {id_licitacao}."
 
@@ -1653,7 +1954,11 @@ async def buscar_unidades_gestoras(
     Returns:
         Tabela com unidades gestoras.
     """
-    ugs = await client.buscar_unidades_gestoras(codigo_orgao=codigo_orgao, pagina=pagina)
+    try:
+        ugs = await client.buscar_unidades_gestoras(codigo_orgao=codigo_orgao, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar unidades gestoras")
+
     if not ugs:
         return "Nenhuma unidade gestora encontrada."
 
@@ -1684,7 +1989,11 @@ async def buscar_documentos_emenda(codigo_emenda: str) -> str:
     Returns:
         Tabela com documentos encontrados.
     """
-    docs = await client.buscar_documentos_emenda(codigo_emenda=codigo_emenda)
+    try:
+        docs = await client.buscar_documentos_emenda(codigo_emenda=codigo_emenda)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar documentos da emenda '{codigo_emenda}'")
+
     if not docs:
         return f"Nenhum documento encontrado para a emenda '{codigo_emenda}'."
 
@@ -1721,9 +2030,13 @@ async def consultar_despesas_orgao(
     Returns:
         Tabela com despesas por órgão.
     """
-    despesas = await client.consultar_despesas_orgao(
-        codigo_orgao=codigo_orgao, ano=ano, pagina=pagina
-    )
+    try:
+        despesas = await client.consultar_despesas_orgao(
+            codigo_orgao=codigo_orgao, ano=ano, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"consultar despesas do órgão '{codigo_orgao}'")
+
     if not despesas:
         return f"Nenhuma despesa encontrada para o órgão '{codigo_orgao}'."
 
@@ -1761,9 +2074,13 @@ async def consultar_despesas_funcional(
     Returns:
         Tabela com despesas funcionais.
     """
-    despesas = await client.consultar_despesas_funcional(
-        ano=ano, codigo_funcao=codigo_funcao, codigo_orgao=codigo_orgao, pagina=pagina
-    )
+    try:
+        despesas = await client.consultar_despesas_funcional(
+            ano=ano, codigo_funcao=codigo_funcao, codigo_orgao=codigo_orgao, pagina=pagina
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "consultar despesas funcionais")
+
     if not despesas:
         return "Nenhuma despesa funcional-programática encontrada."
 
@@ -1802,12 +2119,16 @@ async def buscar_documentos_despesa(
     Returns:
         Tabela com documentos encontrados.
     """
-    docs = await client.buscar_documentos_despesa(
-        codigo_orgao=codigo_orgao,
-        ano=ano,
-        codigo_favorecido=codigo_favorecido,
-        pagina=pagina,
-    )
+    try:
+        docs = await client.buscar_documentos_despesa(
+            codigo_orgao=codigo_orgao,
+            ano=ano,
+            codigo_favorecido=codigo_favorecido,
+            pagina=pagina,
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar documentos de despesa")
+
     if not docs:
         return "Nenhum documento de despesa encontrado."
 
@@ -1844,7 +2165,11 @@ async def buscar_itens_empenho(
     Returns:
         Tabela com itens do empenho.
     """
-    itens = await client.buscar_itens_empenho(codigo_documento=codigo_documento, pagina=pagina)
+    try:
+        itens = await client.buscar_itens_empenho(codigo_documento=codigo_documento, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar itens do empenho '{codigo_documento}'")
+
     if not itens:
         return f"Nenhum item encontrado para o empenho '{codigo_documento}'."
 
@@ -1876,7 +2201,11 @@ async def detalhar_convenio(id_convenio: int) -> str:
     Returns:
         Detalhes do convênio.
     """
-    conv = await client.detalhar_convenio(id_convenio)
+    try:
+        conv = await client.detalhar_convenio(id_convenio)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"detalhar convênio {id_convenio}")
+
     if not conv:
         return f"Convênio com ID {id_convenio} não encontrado."
 
@@ -1907,7 +2236,11 @@ async def buscar_convenio_numero(numero: str) -> str:
     Returns:
         Dados do convênio encontrado.
     """
-    convenios = await client.buscar_convenio_numero(numero=numero)
+    try:
+        convenios = await client.buscar_convenio_numero(numero=numero)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar convênio '{numero}'")
+
     if not convenios:
         return f"Nenhum convênio encontrado com número '{numero}'."
 
@@ -1946,12 +2279,16 @@ async def buscar_contratos_geral(
     Returns:
         Tabela com contratos encontrados.
     """
-    contratos = await client.buscar_contratos_geral(
-        codigo_orgao=codigo_orgao,
-        data_inicial=data_inicial,
-        data_final=data_final,
-        pagina=pagina,
-    )
+    try:
+        contratos = await client.buscar_contratos_geral(
+            codigo_orgao=codigo_orgao,
+            data_inicial=data_inicial,
+            data_final=data_final,
+            pagina=pagina,
+        )
+    except HttpClientError as exc:
+        return _format_http_error(exc, "buscar contratos gerais")
+
     if not contratos:
         return "Nenhum contrato encontrado para os parâmetros informados."
 
@@ -1984,7 +2321,11 @@ async def buscar_contrato_numero(numero: str) -> str:
     Returns:
         Dados do contrato encontrado.
     """
-    contratos = await client.buscar_contrato_numero(numero=numero)
+    try:
+        contratos = await client.buscar_contrato_numero(numero=numero)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar contrato número '{numero}'")
+
     if not contratos:
         return f"Nenhum contrato encontrado com número '{numero}'."
 
@@ -2018,7 +2359,11 @@ async def buscar_termos_aditivos(
     Returns:
         Tabela com termos aditivos encontrados.
     """
-    termos = await client.buscar_termos_aditivos(id_contrato=id_contrato, pagina=pagina)
+    try:
+        termos = await client.buscar_termos_aditivos(id_contrato=id_contrato, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar termos aditivos do contrato {id_contrato}")
+
     if not termos:
         return f"Nenhum termo aditivo encontrado para o contrato {id_contrato}."
 
@@ -2051,7 +2396,11 @@ async def buscar_itens_contratados(
     Returns:
         Tabela com itens contratados.
     """
-    itens = await client.buscar_itens_contratados(id_contrato=id_contrato, pagina=pagina)
+    try:
+        itens = await client.buscar_itens_contratados(id_contrato=id_contrato, pagina=pagina)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar itens do contrato {id_contrato}")
+
     if not itens:
         return f"Nenhum item encontrado para o contrato {id_contrato}."
 
@@ -2087,7 +2436,11 @@ async def detalhar_sancao(
     Returns:
         Detalhes da sanção.
     """
-    sancao = await client.detalhar_sancao(base=base, id_sancao=id_sancao)
+    try:
+        sancao = await client.detalhar_sancao(base=base, id_sancao=id_sancao)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"detalhar sanção {id_sancao} na base '{base}'")
+
     if not sancao:
         return f"Sanção {id_sancao} não encontrada na base '{base}'."
 
@@ -2118,7 +2471,11 @@ async def buscar_nota_fiscal_chave(chave: str) -> str:
     Returns:
         Dados da nota fiscal encontrada.
     """
-    nota = await client.buscar_nota_fiscal_chave(chave=chave)
+    try:
+        nota = await client.buscar_nota_fiscal_chave(chave=chave)
+    except HttpClientError as exc:
+        return _format_http_error(exc, f"buscar nota fiscal '{chave}'")
+
     if not nota:
         return f"Nenhuma nota fiscal encontrada para a chave '{chave}'."
 

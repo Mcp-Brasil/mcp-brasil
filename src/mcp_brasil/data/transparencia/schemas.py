@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ContratoFornecedor(BaseModel):
@@ -192,18 +192,22 @@ class PessoaFisicaVinculos(BaseModel):
 
     cpf: str | None = None
     nome: str | None = None
+    nis: str | None = None
     tipo_vinculo: str | None = None
     orgao: str | None = None
     beneficios: str | None = None
+    sancoes: str | None = None
 
 
 class PessoaJuridicaVinculos(BaseModel):
-    """Sanções e contratos de pessoa jurídica por CNPJ."""
+    """Sanções, contratos e vínculos de pessoa jurídica por CNPJ."""
 
     cnpj: str | None = None
     razao_social: str | None = None
+    nome_fantasia: str | None = None
     sancoes: str | None = None
     contratos: str | None = None
+    vinculos: list[str] = Field(default_factory=list)
 
 
 class ContratoDetalhe(BaseModel):

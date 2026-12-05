@@ -6,7 +6,7 @@ import httpx
 import pytest
 import respx
 
-from mcp_brasil._shared.http_client import create_client, http_get
+from mcp_brasil._shared.http_client import create_client, http_get, http_post
 from mcp_brasil.exceptions import HttpClientError
 
 
@@ -128,3 +128,73 @@ class TestHttpGet:
         )
         with pytest.raises(HttpClientError, match="HTTP 500"):
             await http_get("https://api.example.com/once", max_retries=0)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_200_returns_none(self) -> None:
+        """HTTP 200 with empty body should return None instead of JSONDecodeError."""
+        respx.get("https://api.example.com/empty").mock(return_value=httpx.Response(200, text=""))
+        result = await http_get("https://api.example.com/empty")
+        assert result is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_whitespace_200_returns_none(self) -> None:
+        """HTTP 200 with whitespace-only body should return None."""
+        respx.get("https://api.example.com/ws").mock(
+            return_value=httpx.Response(200, text="   \n\t ")
+        )
+        result = await http_get("https://api.example.com/ws")
+        assert result is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_204_returns_none(self) -> None:
+        """HTTP 204 No Content should return None."""
+        respx.get("https://api.example.com/nocontent").mock(return_value=httpx.Response(204))
+        result = await http_get("https://api.example.com/nocontent")
+        assert result is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_invalid_json_raises_http_client_error(self) -> None:
+        """Non-empty invalid JSON should raise HttpClientError."""
+        respx.get("https://api.example.com/html").mock(
+            return_value=httpx.Response(200, text="<html>Not JSON</html>")
+        )
+        with pytest.raises(HttpClientError, match="Invalid JSON response"):
+            await http_get("https://api.example.com/html")
+
+
+class TestHttpPost:
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_success_returns_json(self) -> None:
+        respx.post("https://api.example.com/submit").mock(
+            return_value=httpx.Response(200, json={"created": True})
+        )
+        result = await http_post("https://api.example.com/submit", json_body={"a": 1})
+        assert result == {"created": True}
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_200_returns_none(self) -> None:
+        respx.post("https://api.example.com/empty").mock(return_value=httpx.Response(200, text=""))
+        result = await http_post("https://api.example.com/empty", json_body={})
+        assert result is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_204_returns_none(self) -> None:
+        respx.post("https://api.example.com/nocontent").mock(return_value=httpx.Response(204))
+        result = await http_post("https://api.example.com/nocontent", json_body={})
+        assert result is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_invalid_json_raises_http_client_error(self) -> None:
+        respx.post("https://api.example.com/bad").mock(
+            return_value=httpx.Response(200, text="not-json")
+        )
+        with pytest.raises(HttpClientError, match="Invalid JSON response"):
+            await http_post("https://api.example.com/bad", json_body={})
