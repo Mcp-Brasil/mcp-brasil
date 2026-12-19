@@ -12,8 +12,6 @@ O mcp-brasil liga agentes de IA (Claude, GPT, Copilot e outros clientes MCP) a A
 
 São 69 features ligadas, com 524 tools, 126 resources e 97 prompts, mais 5 meta-tools no servidor raiz. Quatro features exigem chave de API (todas gratuitas) e 15 são datasets locais que só carregam quando ativados. As contagens saem do código com `scripts/contagens.py`.
 
-> **Projeto independente.** O mcp-brasil não é serviço oficial do governo brasileiro nem de nenhuma das instituições cujos dados acessa. A licença MIT cobre só o código. Cada fonte de dados tem a sua licença, listada em [SOURCES.md](SOURCES.md), e o uso do servidor segue a [Política de Uso Aceitável](ACCEPTABLE_USE.md). Leia os dois antes de uso comercial, jornalístico ou para tomar decisões.
-
 ## O que o servidor faz
 
 - Expõe 524 tools em 69 features. A lista completa está em [Fontes de dados](#fontes-de-dados).
@@ -463,3 +461,7 @@ Antes de operar o servidor, principalmente em uso comercial, com volume alto, em
    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Mcp-Brasil/mcp-brasil&type=date&legend=top-left" />
  </picture>
 </a>
+
+---
+
+Projeto independente. O mcp-brasil não é serviço oficial do governo brasileiro nem de nenhuma das instituições cujos dados acessa. A licença MIT cobre só o código. Cada fonte de dados tem a sua licença, listada em [SOURCES.md](SOURCES.md), e o uso do servidor segue a [Política de Uso Aceitável](ACCEPTABLE_USE.md). Leia os dois antes de uso comercial, jornalístico ou para tomar decisões.
