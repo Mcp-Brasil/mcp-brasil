@@ -10,6 +10,11 @@ on:
     # Toda segunda 05:00 UTC (02:00 BRT) — depois do refresh de datasets.
     - cron: "0 5 * * 1"
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Comentar na issue do canary se houver falha"
+        type: boolean
+        default: true
 
 concurrency:
   group: canary-sources
@@ -49,7 +54,7 @@ jobs:
         run: cat relatorio.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Abrir ou atualizar issue
-        if: steps.canary.outputs.exit_code != '0'
+        if: steps.canary.outputs.exit_code != '0' && (github.event_name != 'workflow_dispatch' || inputs.publicar)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TITULO: "[canary] Fontes de dados fora do ar"
