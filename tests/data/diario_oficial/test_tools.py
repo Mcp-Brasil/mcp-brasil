@@ -16,6 +16,7 @@ from mcp_brasil.data.diario_oficial.schemas import (
     PublicacaoDOU,
     ResultadoDOU,
 )
+from mcp_brasil.exceptions import HttpClientError
 
 CLIENT_MODULE = "mcp_brasil.data.diario_oficial.client"
 CLIENT_DOU_MODULE = "mcp_brasil.data.diario_oficial.client_dou"
@@ -466,6 +467,30 @@ class TestBuscarDiarioUnificado:
             result = await tools.buscar_diario_unificado("teste", ctx, escopo="municipal")
         assert "Diários Municipais" in result
         assert "DOU Federal" not in result
+
+    @pytest.mark.asyncio
+    async def test_dou_indisponivel_mantem_municipal(self) -> None:
+        mock_qd = DiarioResultado(
+            total_gazettes=1,
+            gazettes=[DiarioOficial(territory_name="Natal", state_code="RN")],
+        )
+        ctx = _mock_ctx()
+        with (
+            patch(
+                f"{CLIENT_MODULE}.buscar_diarios",
+                new_callable=AsyncMock,
+                return_value=mock_qd,
+            ),
+            patch(
+                f"{CLIENT_DOU_MODULE}.buscar_dou",
+                new_callable=AsyncMock,
+                side_effect=HttpClientError("Busca DOU indisponível"),
+            ),
+        ):
+            result = await tools.buscar_diario_unificado("teste", ctx)
+        assert "DOU Federal — fonte indisponível" in result
+        assert "Nenhum resultado no DOU" not in result
+        assert "Natal" in result
 
     @pytest.mark.asyncio
     async def test_empty_both(self) -> None:

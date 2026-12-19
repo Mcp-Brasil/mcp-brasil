@@ -152,6 +152,7 @@ async def buscar_dou(
             response = await client.get(DOU_SEARCH_URL, params=params)
             response.raise_for_status()
             html = response.text
+            url_final = str(response.url)
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         logger.warning("DOU search HTTP %d for '%s': %s", status, termo, exc)
@@ -167,6 +168,17 @@ async def buscar_dou(
             f"(falha de conexão com {DOU_SEARCH_URL}: {type(exc).__name__}). "
             "Tente novamente mais tarde."
         ) from exc
+
+    if not _SCRIPT_RE.search(html):
+        # A página respondeu 200 mas sem o JSON de resultados: o portal mudou ou
+        # redirecionou a busca (hoje cai na home da Imprensa Nacional). Isso é
+        # indisponibilidade da fonte, não uma busca sem resultados (issue #22).
+        logger.warning("DOU search returned no embedded results (final URL %s)", url_final)
+        raise HttpClientError(
+            f"Busca DOU indisponível: {DOU_SEARCH_URL} respondeu sem os resultados "
+            f"esperados (URL final: {url_final}). O portal in.gov.br pode ter "
+            "mudado ou desativado o endpoint de consulta."
+        )
 
     data = _extract_json_from_html(html)
     if not data:

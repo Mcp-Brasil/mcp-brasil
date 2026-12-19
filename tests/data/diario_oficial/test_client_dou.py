@@ -146,8 +146,8 @@ class TestBuscarDou:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_missing_script_tag_returns_empty(self) -> None:
-        """When the HTML has no script tag, return empty result."""
+    async def test_missing_script_tag_raises(self) -> None:
+        """HTML 200 without the results script tag is a source outage (issue #22)."""
         respx.get(DOU_SEARCH_URL).mock(
             return_value=httpx.Response(
                 200,
@@ -155,9 +155,8 @@ class TestBuscarDou:
                 headers={"content-type": "text/html; charset=UTF-8"},
             )
         )
-        result = await client_dou.buscar_dou(termo="teste")
-        assert result.total == 0
-        assert result.publicacoes == []
+        with pytest.raises(HttpClientError, match="sem os resultados"):
+            await client_dou.buscar_dou(termo="teste")
 
     @pytest.mark.asyncio
     @respx.mock
