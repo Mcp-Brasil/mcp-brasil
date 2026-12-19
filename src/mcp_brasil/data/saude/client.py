@@ -367,9 +367,9 @@ async def buscar_alertas_dengue(
         data_ini = item.get("data_iniSE")
         if isinstance(data_ini, (int, float)):
             # API returns timestamp in milliseconds — convert to date string
-            data_ini = datetime.datetime.fromtimestamp(
-                data_ini / 1000, tz=datetime.timezone.utc
-            ).strftime("%Y-%m-%d")
+            data_ini = datetime.datetime.fromtimestamp(data_ini / 1000, tz=datetime.UTC).strftime(
+                "%Y-%m-%d"
+            )
         results.append(
             AlertaDengue(
                 semana_epidemiologica=item.get("SE"),

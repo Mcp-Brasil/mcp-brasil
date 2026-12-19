@@ -16,6 +16,7 @@ import csv
 import io
 import time
 from collections import defaultdict
+from datetime import UTC
 from typing import Any
 
 from mcp_brasil._shared.http_client import create_client
@@ -109,9 +110,9 @@ async def info_dataset() -> DatasetInfo:
     rows = await _load_rows()
     meses = sorted({r.get("ano_mes_referencia", "") for r in rows if r.get("ano_mes_referencia")})
     ts = _CACHE["fetched_at"]
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    ultima = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat() if ts else None
+    ultima = datetime.fromtimestamp(ts, tz=UTC).isoformat() if ts else None
     return DatasetInfo(
         nome="Raio-X APF — Patrimônio da União",
         url_csv=PATRIMONIO_UNIAO_CSV_URL,

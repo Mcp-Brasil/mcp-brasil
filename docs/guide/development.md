@@ -9,7 +9,7 @@ make dev              # Instalar dependencias (prod + dev)
 ```
 
 Requer:
-- Python 3.10+
+- Python 3.11+
 - [uv](https://docs.astral.sh/uv/) (package manager)
 
 ## Comandos
@@ -115,7 +115,7 @@ async def test_tool_via_mcp():
 
 ## CI
 
-GitHub Actions roda em Python 3.10, 3.11, 3.12 e 3.13:
+GitHub Actions roda em Python 3.11, 3.12, 3.13 e 3.14:
 
 ```yaml
 # .github/workflows/ci.yml

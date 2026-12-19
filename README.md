@@ -39,6 +39,8 @@ Conecte AI agents (Claude, GPT, Copilot, etc.) a dados governamentais do Brasil 
 
 ### Instalar
 
+Requer **Python 3.11 ou mais novo**.
+
 ```bash
 pip install mcp-brasil
 ```

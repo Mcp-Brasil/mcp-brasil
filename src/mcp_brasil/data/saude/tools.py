@@ -653,7 +653,7 @@ async def buscar_alertas_dengue(
     doenca_nome = DOENCAS_INFODENGUE[doenca_lower]
     await ctx.info(f"Buscando alertas de {doenca_nome} em {nome_mun}...")
 
-    current_year = datetime.datetime.now(datetime.timezone.utc).year
+    current_year = datetime.datetime.now(datetime.UTC).year
     ey_start = ano_inicio or current_year
     ey_end = ano_fim or current_year
 
