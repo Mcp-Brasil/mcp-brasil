@@ -97,7 +97,7 @@ class TestToolExecution:
             return_value=mock_data,
         ):
             async with Client(mcp) as c:
-                result = await c.call_tool("buscar_contratos", {"cpf_cnpj": "12345678000190"})
+                result = await c.call_tool("buscar_contratos", {"cpf_cnpj": "00360305000104"})
                 assert "CT-E2E" in result.data
 
     @pytest.mark.asyncio
@@ -121,7 +121,7 @@ class TestToolExecution:
             Sancao(
                 fonte="CEIS",
                 nome="Sancionado E2E",
-                cpf_cnpj="12.345.678/0001-90",
+                cpf_cnpj="00.360.305/0001-04",
                 orgao="CGU",
             )
         ]
@@ -131,7 +131,7 @@ class TestToolExecution:
             return_value=mock_data,
         ):
             async with Client(mcp) as c:
-                result = await c.call_tool("buscar_sancoes", {"consulta": "12345678000190"})
+                result = await c.call_tool("buscar_sancoes", {"consulta": "00360305000104"})
                 assert "Sancionado E2E" in result.data
 
     @pytest.mark.asyncio
@@ -140,3 +140,15 @@ class TestToolExecution:
         async with Client(mcp) as c:
             result = await c.call_tool("buscar_servidores", {})
             assert "Informe CPF ou código de órgão" in result.data
+
+    @pytest.mark.asyncio
+    async def test_consultar_cnpj_invalid_check_digits_e2e(self) -> None:
+        """Invalid CNPJ check digits should fail validation without calling client."""
+        with patch(
+            f"{CLIENT_MODULE}.consultar_cnpj",
+            new_callable=AsyncMock,
+        ) as mock_client:
+            async with Client(mcp) as c:
+                result = await c.call_tool("consultar_cnpj", {"cnpj": "00360305000161"})
+                assert "CNPJ inválido" in result.data
+        mock_client.assert_not_called()
