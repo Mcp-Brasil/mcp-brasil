@@ -1,0 +1,47 @@
+[
+ {
+  "id": "811",
+  "descricao": "SERVIÇOS COMBINADOS PARA APOIO A EDIFÍCIOS",
+  "divisao": {
+   "id": "81",
+   "descricao": "SERVIÇOS PARA EDIFÍCIOS E ATIVIDADES PAISAGÍSTICAS",
+   "secao": {
+    "id": "N",
+    "descricao": "ATIVIDADES ADMINISTRATIVAS E SERVIÇOS COMPLEMENTARES"
+   }
+  },
+  "observacoes": [
+   ""
+  ]
+ },
+ {
+  "id": "812",
+  "descricao": "ATIVIDADES DE LIMPEZA",
+  "divisao": {
+   "id": "81",
+   "descricao": "SERVIÇOS PARA EDIFÍCIOS E ATIVIDADES PAISAGÍSTICAS",
+   "secao": {
+    "id": "N",
+    "descricao": "ATIVIDADES ADMINISTRATIVAS E SERVIÇOS COMPLEMENTARES"
+   }
+  },
+  "observacoes": [
+   "Este grupo compreende as atividades de limpeza nas partes internas e externas de prédios de qualquer tipo: residências, escritórios, fábricas, armazéns, hospitais, prédios públicos e outros prédios que desenvolvem atividades comerciais e de serviços.\r\n\r\nEste grupo compreende também os serviços de limpeza de: chaminés, fornos, incineradores, caldeiras, dutos de ventilação e de refrigeração de ar, de garrafas, de ruas, do interior de tanques marítimos e os serviços de imunização e de controle de pragas urbanas.\r\n\r\nEste grupo não compreende o controle de pragas na agricultura, a limpeza com vapor e jatos de areia ou com outros meios em fachadas de prédios, a lavagem de tapetes, carpetes e cortinas e a retirada de entulhos de obras de construção."
+  ]
+ },
+ {
+  "id": "813",
+  "descricao": "ATIVIDADES PAISAGÍSTICAS",
+  "divisao": {
+   "id": "81",
+   "descricao": "SERVIÇOS PARA EDIFÍCIOS E ATIVIDADES PAISAGÍSTICAS",
+   "secao": {
+    "id": "N",
+    "descricao": "ATIVIDADES ADMINISTRATIVAS E SERVIÇOS COMPLEMENTARES"
+   }
+  },
+  "observacoes": [
+   ""
+  ]
+ }
+]

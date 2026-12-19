@@ -104,3 +104,22 @@ class CnaeSecao(BaseModel):
 
     id: str
     descricao: str
+
+
+class CnaeRef(BaseModel):
+    """Referência a um item da CNAE em qualquer nível."""
+
+    nivel: str
+    id: str
+    descricao: str
+
+
+class CnaeNivel(BaseModel):
+    """Seção, divisão, grupo ou classe da CNAE, com os ancestrais e os filhos."""
+
+    nivel: str
+    id: str
+    descricao: str
+    hierarquia: list[CnaeRef] = Field(default_factory=list)
+    subniveis: list[CnaeRef] = Field(default_factory=list)
+    observacoes: list[str] = Field(default_factory=list)

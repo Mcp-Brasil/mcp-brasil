@@ -261,18 +261,36 @@ async def obter_malha(codigo: str, ctx: Context) -> str:
     return "\n".join(lines)
 
 
+_CNAE_ROTULOS = {
+    "secao": "Seção",
+    "divisao": "Divisão",
+    "grupo": "Grupo",
+    "classe": "Classe",
+    "subclasse": "Subclasse",
+}
+_CNAE_PLURAIS = {
+    "divisao": "Divisões",
+    "grupo": "Grupos",
+    "classe": "Classes",
+    "subclasse": "Subclasses",
+}
+
+
 async def buscar_cnae(ctx: Context, codigo: str | None = None) -> str:
     """Busca informações da CNAE (Classificação Nacional de Atividades Econômicas).
 
-    Se um código é informado, retorna a hierarquia completa da subclasse
-    (seção → divisão → grupo → classe → subclasse) com lista de atividades.
+    Aceita código de qualquer nível, com ou sem pontuação:
+    seção (letra, ex: "N"), divisão (2 dígitos, ex: "81"), grupo (3, ex: "812"),
+    classe (5, ex: "81.22-2") ou subclasse (7, ex: "8122-2/00").
+    Subclasse traz a hierarquia completa e a lista de atividades; os outros
+    níveis trazem a hierarquia acima e os itens logo abaixo.
     Sem código, lista todas as 21 seções da CNAE.
 
     Útil para classificar empresas e entender atividades econômicas.
 
     Args:
-        codigo: Código CNAE da subclasse (ex: "6201501" para desenvolvimento
-                de software, "9430800" para defesa de direitos). Opcional.
+        codigo: Código CNAE (ex: "6201501" para desenvolvimento de software,
+                "81" para serviços para edifícios). Opcional.
 
     Returns:
         Hierarquia CNAE ou lista de seções.
@@ -283,8 +301,22 @@ async def buscar_cnae(ctx: Context, codigo: str | None = None) -> str:
         rows = [(s.id, s.descricao.title()) for s in secoes]
         return "**Seções CNAE (21 categorias)**\n\n" + markdown_table(["Seção", "Descrição"], rows)
 
-    await ctx.info(f"Buscando CNAE {codigo}...")
-    cnae = await client.buscar_cnae_subclasse(codigo)
+    try:
+        normalizado = client.normalizar_codigo_cnae(codigo)
+    except ValueError as exc:
+        return str(exc)
+
+    await ctx.info(f"Buscando CNAE {normalizado}...")
+    if len(normalizado) != 7:
+        return await _formatar_cnae_nivel(codigo, normalizado)
+
+    cnae = await client.buscar_cnae_subclasse(normalizado)
+    if cnae is None:
+        return (
+            f"CNAE '{codigo}' não encontrado no IBGE (nenhuma subclasse com o código "
+            f"{normalizado}). Confira o código ou busque a classe pelos 5 primeiros "
+            f"dígitos ({normalizado[:5]})."
+        )
 
     lines = [
         f"**CNAE {cnae.id}** — {cnae.descricao.title()}",
@@ -304,4 +336,31 @@ async def buscar_cnae(ctx: Context, codigo: str | None = None) -> str:
         if len(cnae.atividades) > 15:
             lines.append(f"... e mais {len(cnae.atividades) - 15} atividades.")
 
+    return "\n".join(lines)
+
+
+async def _formatar_cnae_nivel(codigo: str, normalizado: str) -> str:
+    item = await client.buscar_cnae_nivel(normalizado)
+    if item is None:
+        return f"CNAE '{codigo}' não encontrado no IBGE (código {normalizado})."
+
+    rotulo = _CNAE_ROTULOS[item.nivel]
+    lines = [f"**CNAE {rotulo} {item.id}** — {item.descricao.title()}", ""]
+    if item.hierarquia:
+        lines.append("**Hierarquia:**")
+        for nivel, ref in enumerate(item.hierarquia):
+            lines.append(
+                f"{'  ' * nivel}- {_CNAE_ROTULOS[ref.nivel]} {ref.id}: {ref.descricao.title()}"
+            )
+        lines.append("")
+    if item.subniveis:
+        plural = _CNAE_PLURAIS[item.subniveis[0].nivel]
+        lines.append(f"**{plural} ({len(item.subniveis)}):**")
+        for ref in item.subniveis[:30]:
+            lines.append(f"- {ref.id}: {ref.descricao.title()}")
+        if len(item.subniveis) > 30:
+            lines.append(f"... e mais {len(item.subniveis) - 30}.")
+    if item.observacoes:
+        lines.append("")
+        lines.append(f"**Observações:** {item.observacoes[0][:500]}")
     return "\n".join(lines)

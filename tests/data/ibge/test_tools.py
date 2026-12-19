@@ -11,6 +11,8 @@ import pytest
 from mcp_brasil.data.ibge import tools
 from mcp_brasil.data.ibge.schemas import (
     AgregadoValor,
+    CnaeNivel,
+    CnaeRef,
     CnaeSecao,
     CnaeSubclasse,
     Estado,
@@ -400,3 +402,60 @@ class TestBuscarCnae:
         ):
             result = await tools.buscar_cnae(ctx, codigo="9999999")
         assert "... e mais 5 atividades" in result
+
+    @pytest.mark.asyncio
+    async def test_normaliza_subclasse_com_pontuacao(self) -> None:
+        mock_data = CnaeSubclasse(id="8122200", descricao="IMUNIZAÇÃO")
+        with patch(
+            f"{CLIENT_MODULE}.buscar_cnae_subclasse",
+            new_callable=AsyncMock,
+            return_value=mock_data,
+        ) as mock_client:
+            result = await tools.buscar_cnae(_mock_ctx(), codigo="8122-2/00")
+        mock_client.assert_awaited_once_with("8122200")
+        assert "CNAE 8122200" in result
+
+    @pytest.mark.asyncio
+    async def test_subclasse_inexistente(self) -> None:
+        """Issue #61: antes estourava "'list' object has no attribute 'get'"."""
+        with patch(
+            f"{CLIENT_MODULE}.buscar_cnae_subclasse", new_callable=AsyncMock, return_value=None
+        ):
+            result = await tools.buscar_cnae(_mock_ctx(), codigo="9999999")
+        assert "não encontrado" in result
+
+    @pytest.mark.asyncio
+    async def test_divisao(self) -> None:
+        mock_data = CnaeNivel(
+            nivel="divisao",
+            id="81",
+            descricao="SERVIÇOS PARA EDIFÍCIOS E ATIVIDADES PAISAGÍSTICAS",
+            hierarquia=[CnaeRef(nivel="secao", id="N", descricao="ATIVIDADES ADMINISTRATIVAS")],
+            subniveis=[
+                CnaeRef(nivel="grupo", id="811", descricao="SERVIÇOS COMBINADOS"),
+                CnaeRef(nivel="grupo", id="812", descricao="ATIVIDADES DE LIMPEZA"),
+            ],
+        )
+        with patch(
+            f"{CLIENT_MODULE}.buscar_cnae_nivel", new_callable=AsyncMock, return_value=mock_data
+        ) as mock_client:
+            result = await tools.buscar_cnae(_mock_ctx(), codigo="81")
+        mock_client.assert_awaited_once_with("81")
+        assert "CNAE Divisão 81" in result
+        assert "Seção N" in result
+        assert "**Grupos (2):**" in result
+        assert "812: Atividades De Limpeza" in result
+
+    @pytest.mark.asyncio
+    async def test_classe_com_hifen_vai_para_classe(self) -> None:
+        with patch(
+            f"{CLIENT_MODULE}.buscar_cnae_nivel", new_callable=AsyncMock, return_value=None
+        ) as mock_client:
+            result = await tools.buscar_cnae(_mock_ctx(), codigo="8122-2")
+        mock_client.assert_awaited_once_with("81222")
+        assert "não encontrado" in result
+
+    @pytest.mark.asyncio
+    async def test_codigo_invalido(self) -> None:
+        result = await tools.buscar_cnae(_mock_ctx(), codigo="1234")
+        assert "Código CNAE inválido" in result
