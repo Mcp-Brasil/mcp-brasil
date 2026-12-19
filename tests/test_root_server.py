@@ -215,15 +215,24 @@ class TestRootServerToolTags:
 
 class TestRootServerInfo:
     @pytest.mark.asyncio
-    async def test_serverinfo_announces_package_version(self) -> None:
+    @pytest.mark.parametrize("mode", ["auto", "legacy"])
+    async def test_serverinfo_announces_package_version(self, mode: str) -> None:
         """serverInfo.version must be the mcp-brasil version, not FastMCP's.
 
         Without an explicit `version=` in the FastMCP constructor, the handshake
         advertises the FastMCP release (e.g. 3.2.3) instead of the package
         version, which makes client-side version pinning and bug reports point
         at the wrong project.
+
+        Covers both eras of the protocol: "auto" negotiates 2026-07-28, where
+        serverInfo comes from `server/discover` and `initialize_result` stays
+        None; "legacy" goes through the `initialize` handshake.
         """
         from mcp_brasil import __version__
 
-        async with Client(mcp) as c:
-            assert c.initialize_result.serverInfo.version == __version__
+        async with Client(mcp, mode=mode) as c:
+            assert c.server_info is not None
+            assert c.server_info.version == __version__
+            if mode == "legacy":
+                assert c.initialize_result is not None
+                assert c.initialize_result.server_info.version == __version__

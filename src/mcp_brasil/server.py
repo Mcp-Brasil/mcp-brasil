@@ -96,7 +96,7 @@ mcp = FastMCP(
     version=__version__,
     lifespan=http_lifespan,
     auth=auth,
-    icons=[mt.Icon(src=_LOGO_URL, mimeType="image/png")],
+    icons=[mt.Icon(src=_LOGO_URL, mime_type="image/png")],
     website_url="https://github.com/Mcp-Brasil/mcp-brasil",
 )
 

@@ -45,7 +45,8 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "fastmcp[code-mode]>=3.2.3",
+    "fastmcp[code-mode]>=4.2,<5",
+    "mcp>=2.3",
     "httpx>=0.27",
     "pydantic>=2.0",
     "python-dotenv>=1.0",
@@ -58,7 +59,7 @@ dependencies = [
 
 [project.optional-dependencies]
 llm = ["anthropic>=0.40"]
-code-mode = ["fastmcp[code-mode]"]
+code-mode = ["fastmcp[code-mode]>=4.2,<5"]
 
 [dependency-groups]
 dev = [
@@ -99,6 +100,7 @@ warn_unused_configs = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 # --- Release ---
 

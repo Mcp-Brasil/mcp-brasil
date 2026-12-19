@@ -280,8 +280,9 @@ def _load_geocode_data() -> list[dict[str, str]]:
 
     pkg = importlib.resources.files("mcp_brasil.data.saude")
     geo_file = pkg.joinpath("geocode_municipios.json")
-    _geocode_cache = json.loads(geo_file.read_text(encoding="utf-8"))
-    return _geocode_cache
+    data: list[dict[str, str]] = json.loads(geo_file.read_text(encoding="utf-8"))
+    _geocode_cache = data
+    return data
 
 
 def buscar_municipio_geocodigo(
