@@ -63,3 +63,22 @@ jobs:
 
       - name: Test
         run: uv run pytest -q
+
+  # Motor Go de transparência municipal (pkg/transparencia). Só stdlib,
+  # sem dependências externas; testes incluem a guarda anti-SSRF.
+  go:
+    name: ci (go)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
