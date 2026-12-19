@@ -61,6 +61,19 @@ def create_client(
     )
 
 
+def _parse_json_response(response: httpx.Response, url: str) -> Any:
+    """Parse JSON from an HTTP response, handling empty/204 bodies cleanly."""
+    if response.status_code == 204 or not response.content.strip():
+        return None
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise HttpClientError(
+            f"Invalid JSON response from {url} (HTTP {response.status_code}): "
+            f"{response.text[:200]}"
+        ) from exc
+
+
 async def http_get(
     url: str,
     *,
@@ -82,10 +95,10 @@ async def http_get(
         max_retries: Max retry attempts. Default: settings.HTTP_MAX_RETRIES.
 
     Returns:
-        Parsed JSON response.
+        Parsed JSON response, or None for HTTP 204 / empty body.
 
     Raises:
-        HttpClientError: On non-retryable errors or exhausted retries.
+        HttpClientError: On non-retryable errors, invalid JSON, or exhausted retries.
     """
     retries = max_retries if max_retries is not None else HTTP_MAX_RETRIES
     last_error: Exception | None = None
@@ -115,7 +128,7 @@ async def http_get(
                     )
 
                 response.raise_for_status()
-                return response.json()
+                return _parse_json_response(response, url)
 
             except httpx.HTTPStatusError as exc:
                 raise HttpClientError(
@@ -162,10 +175,10 @@ async def http_post(
         max_retries: Max retry attempts. Default: settings.HTTP_MAX_RETRIES.
 
     Returns:
-        Parsed JSON response.
+        Parsed JSON response, or None for HTTP 204 / empty body.
 
     Raises:
-        HttpClientError: On non-retryable errors or exhausted retries.
+        HttpClientError: On non-retryable errors, invalid JSON, or exhausted retries.
     """
     retries = max_retries if max_retries is not None else HTTP_MAX_RETRIES
     last_error: Exception | None = None
@@ -194,7 +207,7 @@ async def http_post(
                     )
 
                 response.raise_for_status()
-                return response.json()
+                return _parse_json_response(response, url)
 
             except httpx.HTTPStatusError as exc:
                 raise HttpClientError(
