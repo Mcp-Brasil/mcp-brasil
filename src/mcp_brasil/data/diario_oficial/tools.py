@@ -296,25 +296,30 @@ async def buscar_diario_unificado(
     if escopo in ("municipal", "ambos"):
         await ctx.info("Buscando no Querido Diário (municipal)...")
         territory_ids = [territorio_id] if territorio_id else None
-        qd_result = await client.buscar_diarios(
-            querystring=texto,
-            territory_ids=territory_ids,
-            since=data_inicio,
-            until=data_fim,
-            size=10,
-        )
-        lines.append(f"## Diários Municipais — {qd_result.total_gazettes} resultados\n")
-        if qd_result.gazettes:
-            for i, d in enumerate(qd_result.gazettes[:5], 1):
-                local = f"{d.territory_name or 'N/A'}/{d.state_code or '??'}"
-                lines.append(
-                    f"{i}. **{local}** — {d.date or 'N/A'} (ed. {d.edition_number or 'N/A'})"
-                )
-                if d.excerpts:
-                    excerpt = _HTML_TAG_RE.sub("", d.excerpts[0])[:200]
-                    lines.append(f"   > {excerpt}...")
-            lines.append("")
+        try:
+            qd_result = await client.buscar_diarios(
+                querystring=texto,
+                territory_ids=territory_ids,
+                since=data_inicio,
+                until=data_fim,
+                size=10,
+            )
+        except HttpClientError as exc:
+            lines.append("## Diários Municipais — fonte indisponível\n")
+            lines.append(f"*A busca no Querido Diário falhou: {exc}*\n")
         else:
-            lines.append("*Nenhum resultado nos diários municipais.*\n")
+            lines.append(f"## Diários Municipais — {qd_result.total_gazettes} resultados\n")
+            if qd_result.gazettes:
+                for i, d in enumerate(qd_result.gazettes[:5], 1):
+                    local = f"{d.territory_name or 'N/A'}/{d.state_code or '??'}"
+                    lines.append(
+                        f"{i}. **{local}** — {d.date or 'N/A'} (ed. {d.edition_number or 'N/A'})"
+                    )
+                    if d.excerpts:
+                        excerpt = _HTML_TAG_RE.sub("", d.excerpts[0])[:200]
+                        lines.append(f"   > {excerpt}...")
+                lines.append("")
+            else:
+                lines.append("*Nenhum resultado nos diários municipais.*\n")
 
     return "\n".join(lines)
