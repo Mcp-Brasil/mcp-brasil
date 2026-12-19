@@ -79,6 +79,10 @@ CANARY_URLS: dict[str, str] = {
     "ibge": "https://servicodados.ibge.gov.br/api/v1/localidades/estados",
     "tabua_mares": "https://tabuamare.api.br/api/v2/states",
     "brasilapi": "https://brasilapi.com.br/api/banks/v1",
+    "camara": "https://dadosabertos.camara.leg.br/api/v2/deputados?itens=1",
+    "b3": "https://brapi.dev/api/quote/PETR4",
+    # Endpoint real da API SIM 2.0 (migrada no PR #56, issue #35).
+    "tce_ce": "https://api-dados-abertos.tce.ce.gov.br/sim/municipios",
 }
 
 
