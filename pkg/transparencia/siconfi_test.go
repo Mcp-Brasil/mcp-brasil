@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -42,6 +43,53 @@ func TestSiconfiFetchDCA(t *testing.T) {
 	}
 	if reqs.Load() != 1 {
 		t.Errorf("requisições = %d, esperava 1", reqs.Load())
+	}
+}
+
+func TestSiconfiSeguePaginacao(t *testing.T) {
+	var mu sync.Mutex
+	var offsets []string
+	item := `{"exercicio":2024,"instituicao":"X","cod_ibge":53,"uf":"DF","anexo":"A","conta":"C","coluna":"F","valor":1}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		offsets = append(offsets, r.URL.Query().Get("offset"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("offset") == "" {
+			_, _ = io.WriteString(w, `{"items":[`+item+`,`+item+`],"hasMore":true,"offset":0,"limit":2}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"items":[`+item+`],"hasMore":false,"offset":2,"limit":2,"count":1}`)
+	}))
+	defer srv.Close()
+
+	client := NewSiconfiClientWithBaseURL(srv.URL, srv.Client())
+	itens, err := client.FetchDCA(context.Background(), "53", 2024)
+	if err != nil {
+		t.Fatalf("FetchDCA paginado: %v", err)
+	}
+	if len(itens) != 3 {
+		t.Errorf("itens = %d, esperava 3 (duas páginas)", len(itens))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(offsets) != 2 || offsets[0] != "" || offsets[1] != "2" {
+		t.Errorf("offsets pedidos = %v, esperava [\"\" \"2\"]", offsets)
+	}
+}
+
+func TestSiconfiPaginacaoSemFimRetornaErro(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"items":[{}],"hasMore":true,"offset":0,"limit":1}`)
+	}))
+	defer srv.Close()
+
+	client := NewSiconfiClientWithBaseURL(srv.URL, srv.Client())
+	_, err := client.FetchEntregas(context.Background(), "53", 2025)
+	var st *SiconfiStatusError
+	if err == nil || errors.As(err, &st) || !strings.Contains(err.Error(), "paginação") {
+		t.Errorf("erro = %v, esperava erro de paginação sem fim", err)
 	}
 }
 

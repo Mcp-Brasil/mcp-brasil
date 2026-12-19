@@ -7,15 +7,31 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 )
 
 const (
 	siconfiBaseURL = "https://apidatalake.tesouro.gov.br/ords/siconfi/tt"
+	// siconfiMaxPaginas é o teto de páginas por consulta (a API pagina em
+	// até 5000 itens): protege contra uma resposta com hasMore=true sem fim.
+	siconfiMaxPaginas = 50
 )
 
 // ErrEnteInvalido é retornado quando idEnte não é um código IBGE válido.
 var ErrEnteInvalido = errors.New("id_ente inválido: informe o código IBGE do ente (2 dígitos para UF, 7 para município)")
+
+// SiconfiStatusError é retornado quando a API responde com HTTP diferente de 200.
+type SiconfiStatusError struct {
+	Operacao string
+	Status   int
+	Corpo    string
+}
+
+func (e *SiconfiStatusError) Error() string {
+	return fmt.Sprintf("SICONFI retornou status %d em %s: %s", e.Status, e.Operacao, e.Corpo)
+}
 
 // SiconfiClient é o cliente HTTP nativo em Go para a API pública do Tesouro Nacional (SICONFI).
 type SiconfiClient struct {
@@ -32,8 +48,8 @@ func NewSiconfiClient() *SiconfiClient {
 }
 
 // NewSiconfiClientWithBaseURL cria um cliente SICONFI com URL base customizada (útil para testes).
-// Sem client injetado vale o client guardado: uma base em IP privado ou
-// loopback é recusada pela proteção SSRF.
+// Sem client injetado vale o client guardado: uma base em loopback ou IP
+// privado é recusada pela proteção SSRF.
 func NewSiconfiClientWithBaseURL(baseURL string, httpClient *http.Client) *SiconfiClient {
 	if httpClient == nil {
 		httpClient = NewSafeHTTPClient(15 * time.Second)
@@ -44,12 +60,12 @@ func NewSiconfiClientWithBaseURL(baseURL string, httpClient *http.Client) *Sicon
 	}
 }
 
-type siconfiFiscalResponse struct {
-	Items []FiscalItem `json:"items"`
-}
-
-type siconfiEntregasResponse struct {
-	Items []EntregaItem `json:"items"`
+// siconfiPage é o envelope paginado da API (ORDS): itens + controle de página.
+type siconfiPage[T any] struct {
+	Items   []T  `json:"items"`
+	HasMore bool `json:"hasMore"`
+	Offset  int  `json:"offset"`
+	Limit   int  `json:"limit"`
 }
 
 // idEnteValido aceita só dígitos (2 para UF, até 7 para município). O valor é
@@ -67,6 +83,51 @@ func idEnteValido(idEnte string) bool {
 	return true
 }
 
+// siconfiFetchAll consulta a URL e segue a paginação da API (hasMore +
+// offset) até trazer todos os itens. Só o parâmetro offset é usado, na mesma
+// URL base: os links "next" da resposta apontam para um hostname interno do
+// Tesouro e nunca são seguidos. Sem a paginação, uma resposta acima de 5000
+// itens viraria resultado truncado sem aviso.
+func siconfiFetchAll[T any](ctx context.Context, httpClient *http.Client, rawURL, operacao string) ([]T, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("erro ao montar URL %s: %w", operacao, err)
+	}
+	query := u.Query()
+	var out []T
+	for pagina := 0; pagina < siconfiMaxPaginas; pagina++ {
+		u.RawQuery = query.Encode()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			return nil, fmt.Errorf("erro ao criar requisição %s: %w", operacao, err)
+		}
+		req.Header.Set("User-Agent", "mcp-brasil/1.0 (transparencia-go)")
+		req.Header.Set("Accept", "application/json")
+
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("falha ao consultar %s no SICONFI: %w", operacao, err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			corpo, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			resp.Body.Close()
+			return nil, &SiconfiStatusError{Operacao: operacao, Status: resp.StatusCode, Corpo: string(corpo)}
+		}
+		var page siconfiPage[T]
+		decErr := json.NewDecoder(resp.Body).Decode(&page)
+		resp.Body.Close()
+		if decErr != nil {
+			return nil, fmt.Errorf("falha ao decodificar resposta JSON %s: %w", operacao, decErr)
+		}
+		out = append(out, page.Items...)
+		if !page.HasMore || len(page.Items) == 0 {
+			return out, nil
+		}
+		query.Set("offset", strconv.Itoa(page.Offset+len(page.Items)))
+	}
+	return nil, fmt.Errorf("SICONFI %s: paginação passou de %d páginas", operacao, siconfiMaxPaginas)
+}
+
 // FetchDCA busca os dados da Declaração de Contas Anuais (Balanço Patrimonial e Orçamentário) no SICONFI.
 func (c *SiconfiClient) FetchDCA(ctx context.Context, idEnte string, ano int) ([]FiscalItem, error) {
 	if !idEnteValido(idEnte) {
@@ -76,31 +137,8 @@ func (c *SiconfiClient) FetchDCA(ctx context.Context, idEnte string, ano int) ([
 		ano = time.Now().Year() - 1
 	}
 
-	url := fmt.Sprintf("%s/dca?an_exercicio=%d&id_ente=%s", c.baseURL, ano, idEnte)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("erro ao criar requisição DCA: %w", err)
-	}
-	req.Header.Set("User-Agent", "mcp-brasil/1.0 (transparencia-go)")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("falha ao consultar DCA no SICONFI: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("SICONFI retornou status %d: %s", resp.StatusCode, string(body))
-	}
-
-	var res siconfiFiscalResponse
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return nil, fmt.Errorf("falha ao decodificar resposta JSON DCA: %w", err)
-	}
-
-	return res.Items, nil
+	rawURL := fmt.Sprintf("%s/dca?an_exercicio=%d&id_ente=%s", c.baseURL, ano, idEnte)
+	return siconfiFetchAll[FiscalItem](ctx, c.httpClient, rawURL, "DCA")
 }
 
 // FetchRREO busca o Relatório Resumido da Execução Orçamentária bimestral no SICONFI.
@@ -115,32 +153,9 @@ func (c *SiconfiClient) FetchRREO(ctx context.Context, idEnte string, ano int, p
 		periodo = 1
 	}
 
-	url := fmt.Sprintf("%s/rreo?an_exercicio=%d&nr_periodo=%d&co_tipo_demonstrativo=RREO&id_ente=%s",
+	rawURL := fmt.Sprintf("%s/rreo?an_exercicio=%d&nr_periodo=%d&co_tipo_demonstrativo=RREO&id_ente=%s",
 		c.baseURL, ano, periodo, idEnte)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("erro ao criar requisição RREO: %w", err)
-	}
-	req.Header.Set("User-Agent", "mcp-brasil/1.0 (transparencia-go)")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("falha ao consultar RREO no SICONFI: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("SICONFI retornou status %d: %s", resp.StatusCode, string(body))
-	}
-
-	var res siconfiFiscalResponse
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return nil, fmt.Errorf("falha ao decodificar resposta JSON RREO: %w", err)
-	}
-
-	return res.Items, nil
+	return siconfiFetchAll[FiscalItem](ctx, c.httpClient, rawURL, "RREO")
 }
 
 // FetchRGF busca o Relatório de Gestão Fiscal (Despesa com Pessoal LRF, Dívida e Limites) no SICONFI.
@@ -152,7 +167,7 @@ func (c *SiconfiClient) FetchRGF(ctx context.Context, idEnte string, ano int, pe
 		return nil, ErrEnteInvalido
 	}
 	if periodicidade != "" && periodicidade != "S" && periodicidade != "Q" {
-		return nil, errors.New("periodicidade inválida: use \"S\" (semestral) ou \"Q\" (trimestral)")
+		return nil, errors.New("periodicidade inválida: use \"S\" (semestral) ou \"Q\" (quadrimestral)")
 	}
 	if ano <= 0 {
 		ano = time.Now().Year() - 1
@@ -178,53 +193,35 @@ func (c *SiconfiClient) FetchRGF(ctx context.Context, idEnte string, ano int, pe
 		}
 	}
 
-	var lastErr error
 	semDados := false
-	ultimoStatus := 0
+	var ultimoStatus *SiconfiStatusError
 	for _, a := range attempts {
-		url := fmt.Sprintf("%s/rgf?an_exercicio=%d&in_periodicidade=%s&nr_periodo=%d&co_tipo_demonstrativo=RGF&co_poder=E&id_ente=%s",
+		rawURL := fmt.Sprintf("%s/rgf?an_exercicio=%d&in_periodicidade=%s&nr_periodo=%d&co_tipo_demonstrativo=RGF&co_poder=E&id_ente=%s",
 			c.baseURL, ano, a.per, a.nr, idEnte)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if err != nil {
-			lastErr = err
+		itens, err := siconfiFetchAll[FiscalItem](ctx, c.httpClient, rawURL, "RGF")
+		if err == nil {
+			if len(itens) > 0 {
+				return itens, nil
+			}
+			// 200 sem itens: sem dados neste período, tenta o próximo.
+			semDados = true
 			continue
 		}
-		req.Header.Set("User-Agent", "mcp-brasil/1.0 (transparencia-go)")
-		req.Header.Set("Accept", "application/json")
-
-		resp, err := c.httpClient.Do(req)
-		if err != nil {
-			lastErr = err
-			continue
+		var st *SiconfiStatusError
+		if !errors.As(err, &st) {
+			// Erro de rede ou de decodificação: não melhora em outro período.
+			return nil, err
 		}
-		if resp.StatusCode != http.StatusOK {
-			ultimoStatus = resp.StatusCode
-			resp.Body.Close()
-			continue
-		}
-		var res siconfiFiscalResponse
-		decErr := json.NewDecoder(resp.Body).Decode(&res)
-		resp.Body.Close()
-		if decErr != nil {
-			return nil, fmt.Errorf("falha ao decodificar resposta JSON RGF: %w", decErr)
-		}
-		if len(res.Items) > 0 {
-			return res.Items, nil
-		}
-		// 200 sem itens: sem dados neste período, tenta o próximo.
-		semDados = true
+		ultimoStatus = st
 	}
 
-	switch {
-	case semDados:
-		return []FiscalItem{}, nil
-	case ultimoStatus != 0:
-		return nil, fmt.Errorf("SICONFI não respondeu o RGF em nenhum período tentado (último status %d)", ultimoStatus)
-	case lastErr != nil:
-		return nil, fmt.Errorf("falha ao consultar RGF no SICONFI: %w", lastErr)
-	default:
+	if semDados {
 		return []FiscalItem{}, nil
 	}
+	if ultimoStatus != nil {
+		return nil, fmt.Errorf("SICONFI não respondeu o RGF em nenhum período tentado (último status %d)", ultimoStatus.Status)
+	}
+	return []FiscalItem{}, nil
 }
 
 // FetchEntregas busca o status de entrega dos relatórios fiscais obrigatórios pela LRF.
@@ -236,29 +233,6 @@ func (c *SiconfiClient) FetchEntregas(ctx context.Context, idEnte string, ano in
 		ano = time.Now().Year()
 	}
 
-	url := fmt.Sprintf("%s/extrato_entregas?an_referencia=%d&id_ente=%s", c.baseURL, ano, idEnte)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("erro ao criar requisição Entregas: %w", err)
-	}
-	req.Header.Set("User-Agent", "mcp-brasil/1.0 (transparencia-go)")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("falha ao consultar Extrato de Entregas no SICONFI: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("SICONFI retornou status %d: %s", resp.StatusCode, string(body))
-	}
-
-	var res siconfiEntregasResponse
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return nil, fmt.Errorf("falha ao decodificar resposta JSON Entregas: %w", err)
-	}
-
-	return res.Items, nil
+	rawURL := fmt.Sprintf("%s/extrato_entregas?an_referencia=%d&id_ente=%s", c.baseURL, ano, idEnte)
+	return siconfiFetchAll[EntregaItem](ctx, c.httpClient, rawURL, "Entregas")
 }

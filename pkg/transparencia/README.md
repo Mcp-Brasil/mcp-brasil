@@ -9,7 +9,8 @@ federal (SICONFI), sem parâmetro `url` livre exposto.
   anti DNS-rebinding). Toda requisição do motor sai por aqui.
 - `model.go` — tipos de resultado compartilhados.
 - `fetcher.go` — probe de conectividade de portais.
-- `siconfi.go` — DCA/RREO/RGF/entregas do Tesouro Nacional.
+- `siconfi.go` — DCA/RREO/RGF/entregas do Tesouro Nacional. Base fixa,
+  parâmetros validados e paginação da API seguida (`hasMore`/`offset`).
 - `normalize.go` — normalização de texto/valores.
 
 Próximas fatias (PRs separados): descoberta de portal + hub de
