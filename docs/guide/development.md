@@ -21,7 +21,7 @@ Requer:
 | `make test` | `pytest -v` |
 | `make test-feature F=ibge` | Testes de uma feature especifica |
 | `make lint` | `ruff check` + `ruff format --check` |
-| `make ruff` | `ruff check --fix` + `ruff format` (auto-fix) |
+| `make fix` | `ruff check --fix` + `ruff format` (auto-fix) |
 | `make types` | `mypy` (strict) |
 | `make ci` | lint + types + test (gate de pre-commit) |
 | `make run` | Server via stdio |
@@ -104,7 +104,7 @@ async def test_tool_via_mcp():
 ### ruff
 
 - Line length: 99
-- Auto-fix: `make ruff`
+- Auto-fix: `make fix`
 - Config: `pyproject.toml` section `[tool.ruff]`
 
 ### mypy
