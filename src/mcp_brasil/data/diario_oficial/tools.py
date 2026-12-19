@@ -12,6 +12,7 @@ import re
 from fastmcp import Context
 
 from mcp_brasil._shared.formatting import markdown_table
+from mcp_brasil.exceptions import HttpClientError
 
 from . import client, client_dou
 from .constants import CAPITAIS_COBERTAS, DOU_ARTICLE_URL
@@ -260,31 +261,36 @@ async def buscar_diario_unificado(
     # --- DOU Federal ---
     if escopo in ("federal", "ambos"):
         await ctx.info("Buscando no DOU federal...")
-        dou_result = await client_dou.buscar_dou(
-            termo=texto,
-            periodo="PERSONALIZADO" if (data_inicio and data_fim) else "ANO",
-            data_inicio=data_inicio,
-            data_fim=data_fim,
-            tamanho=10,
-        )
-        lines.append(f"## DOU Federal — {dou_result.total} resultados\n")
-        if dou_result.publicacoes:
-            for i, p in enumerate(dou_result.publicacoes[:5], 1):
-                meta = []
-                if p.data_publicacao:
-                    meta.append(p.data_publicacao)
-                if p.orgao:
-                    meta.append(p.orgao)
-                meta_str = f" ({', '.join(meta)})" if meta else ""
-                lines.append(f"{i}. **{p.titulo or 'Sem título'}**{meta_str}")
-                if p.resumo:
-                    lines.append(f"   > {p.resumo[:200]}...")
-                if p.url_titulo:
-                    url = f"{DOU_ARTICLE_URL}/{p.url_titulo}"
-                    lines.append(f"   [Ler completo]({url})")
-            lines.append("")
+        try:
+            dou_result = await client_dou.buscar_dou(
+                termo=texto,
+                periodo="PERSONALIZADO" if (data_inicio and data_fim) else "ANO",
+                data_inicio=data_inicio,
+                data_fim=data_fim,
+                tamanho=10,
+            )
+        except HttpClientError as exc:
+            lines.append("## DOU Federal — fonte indisponível\n")
+            lines.append(f"*A busca no DOU (in.gov.br) falhou: {exc}*\n")
         else:
-            lines.append("*Nenhum resultado no DOU.*\n")
+            lines.append(f"## DOU Federal — {dou_result.total} resultados\n")
+            if dou_result.publicacoes:
+                for i, p in enumerate(dou_result.publicacoes[:5], 1):
+                    meta = []
+                    if p.data_publicacao:
+                        meta.append(p.data_publicacao)
+                    if p.orgao:
+                        meta.append(p.orgao)
+                    meta_str = f" ({', '.join(meta)})" if meta else ""
+                    lines.append(f"{i}. **{p.titulo or 'Sem título'}**{meta_str}")
+                    if p.resumo:
+                        lines.append(f"   > {p.resumo[:200]}...")
+                    if p.url_titulo:
+                        url = f"{DOU_ARTICLE_URL}/{p.url_titulo}"
+                        lines.append(f"   [Ler completo]({url})")
+                lines.append("")
+            else:
+                lines.append("*Nenhum resultado no DOU.*\n")
 
     # --- Querido Diário Municipal ---
     if escopo in ("municipal", "ambos"):
