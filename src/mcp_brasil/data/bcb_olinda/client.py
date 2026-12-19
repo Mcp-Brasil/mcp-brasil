@@ -20,7 +20,9 @@ async def _get_value(url: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         parts.append(f"{quote(k, safe='$')}={quote(str(v), safe=chr(39))}")
     qs = "&".join(parts)
     full_url = f"{url}?{qs}" if qs else url
-    data = await http_get(full_url, params={})
+    # Sem `params`: o httpx troca a query string da URL pela de `params`, e
+    # `params={}` apagava os filtros (a PTAX respondia HTTP 500).
+    data = await http_get(full_url)
     if isinstance(data, dict):
         v = data.get("value")
         if isinstance(v, list):

@@ -114,7 +114,7 @@ server.py → tools.py → client.py → schemas.py
 
 ## Stack
 
-- **Python 3.10+** — linguagem base
+- **Python 3.11+** — linguagem base
 - **FastMCP v3** — framework MCP (`@mcp.tool`, `@mcp.resource`, `@mcp.prompt`)
 - **httpx** — HTTP async
 - **Pydantic v2** — schemas e validação
@@ -229,7 +229,7 @@ make build            # Build do pacote (sdist + wheel)
 
 ### CI/CD
 
-- **CI** (`.github/workflows/ci.yml`): roda em todo push/PR para `main` — lint + types + testes (Python 3.10-3.13)
+- **CI** (`.github/workflows/ci.yml`): roda em todo push/PR para `main` — lint + types + testes (Python 3.11-3.14)
 - **Release** (`.github/workflows/release.yml`): dispara com tag `v*` — CI + build + publish no PyPI (trusted publishing) + GitHub Release
 
 ### Infraestrutura

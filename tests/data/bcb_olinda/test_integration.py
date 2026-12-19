@@ -92,3 +92,22 @@ async def test_focus_indicador_invalido() -> None:
         r = await c.call_tool("focus_anual", {"indicador": "XYZ_INEXISTENTE"})
     data = getattr(r, "data", None) or str(r)
     assert "não reconhecido" in data
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_ptax_dolar_envia_a_query_string() -> None:
+    """A query montada à mão precisa chegar à fonte.
+
+    Antes, `http_get(url_com_query, params={})` fazia o httpx descartar a
+    query: o BCB recebia a função OData sem `@dataCotacao` e respondia 500.
+    """
+    route = respx.get(f"{PTAX_BASE}/CotacaoDolarDia(dataCotacao=@dataCotacao)").mock(
+        return_value=httpx.Response(200, json={"value": []})
+    )
+    async with Client(mcp) as c:
+        await c.call_tool("ptax_dolar", {"data": "12-15-2026"})
+    assert route.called
+    url = route.calls.last.request.url
+    assert url.params["@dataCotacao"] == "'12-15-2026'"
+    assert url.params["$format"] == "json"

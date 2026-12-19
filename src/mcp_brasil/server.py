@@ -96,7 +96,7 @@ mcp = FastMCP(
     version=__version__,
     lifespan=http_lifespan,
     auth=auth,
-    icons=[mt.Icon(src=_LOGO_URL, mimeType="image/png")],
+    icons=[mt.Icon(src=_LOGO_URL, mime_type="image/png")],
     website_url="https://github.com/Mcp-Brasil/mcp-brasil",
 )
 
@@ -316,9 +316,14 @@ else:
     logger.info("Tool search: none (all %d+ tools visible)", len(registry.features))
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Ponto de entrada do comando `mcp-brasil` (stdio)."""
     # show_banner=False: no transporte stdio o banner vai para stderr (ruído para
     # o cliente MCP) e dispara a checagem de versão do FastMCP, que faz um GET
     # HTTPS a pypi.org com timeout de 2 s. Fora de lugar num servidor local, e
     # custo fixo em ambiente offline/air-gapped.
     mcp.run(show_banner=False)
+
+
+if __name__ == "__main__":
+    main()

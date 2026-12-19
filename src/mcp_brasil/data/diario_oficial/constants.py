@@ -4,8 +4,9 @@
 # Querido Diário (municipal) — Open Knowledge Brasil
 # =============================================================================
 
-# API base URL (canônica — sem redirect)
-QUERIDO_DIARIO_API = "https://api.queridodiario.ok.org.br"
+# API base URL (canônica — sem redirect). O host antigo,
+# api.queridodiario.ok.org.br, parou de completar o handshake TLS em 2026.
+QUERIDO_DIARIO_API = "https://api.queridodiario.org.br"
 
 # Endpoints
 GAZETTES_URL = f"{QUERIDO_DIARIO_API}/gazettes"

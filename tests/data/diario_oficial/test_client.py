@@ -251,3 +251,9 @@ class TestListarCidades:
         respx.get(CITIES_URL).mock(return_value=httpx.Response(200, json=[]))
         result = await client.listar_cidades()
         assert result == []
+
+
+def test_querido_diario_usa_host_novo() -> None:
+    """api.queridodiario.ok.org.br morreu; a API mora em api.queridodiario.org.br."""
+    assert GAZETTES_URL == "https://api.queridodiario.org.br/gazettes"
+    assert CITIES_URL == "https://api.queridodiario.org.br/cities"

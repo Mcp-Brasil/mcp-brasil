@@ -280,8 +280,9 @@ def _load_geocode_data() -> list[dict[str, str]]:
 
     pkg = importlib.resources.files("mcp_brasil.data.saude")
     geo_file = pkg.joinpath("geocode_municipios.json")
-    _geocode_cache = json.loads(geo_file.read_text(encoding="utf-8"))
-    return _geocode_cache
+    data: list[dict[str, str]] = json.loads(geo_file.read_text(encoding="utf-8"))
+    _geocode_cache = data
+    return data
 
 
 def buscar_municipio_geocodigo(
@@ -367,9 +368,9 @@ async def buscar_alertas_dengue(
         data_ini = item.get("data_iniSE")
         if isinstance(data_ini, (int, float)):
             # API returns timestamp in milliseconds — convert to date string
-            data_ini = datetime.datetime.fromtimestamp(
-                data_ini / 1000, tz=datetime.timezone.utc
-            ).strftime("%Y-%m-%d")
+            data_ini = datetime.datetime.fromtimestamp(data_ini / 1000, tz=datetime.UTC).strftime(
+                "%Y-%m-%d"
+            )
         results.append(
             AlertaDengue(
                 semana_epidemiologica=item.get("SE"),

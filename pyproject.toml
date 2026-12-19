@@ -4,7 +4,7 @@ version = "0.14.0"
 description = "MCP servers para APIs públicas brasileiras"
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "mcp-brasil contributors" }]
 keywords = [
     "mcp",
@@ -34,10 +34,10 @@ classifiers = [
     "Natural Language :: Portuguese (Brazilian)",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
@@ -45,7 +45,8 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "fastmcp[code-mode]>=3.2.3",
+    "fastmcp[code-mode]>=4.2,<5",
+    "mcp>=2.3",
     "httpx>=0.27",
     "pydantic>=2.0",
     "python-dotenv>=1.0",
@@ -56,9 +57,19 @@ dependencies = [
     "openpyxl>=3.1.5",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Mcp-Brasil/mcp-brasil"
+Repository = "https://github.com/Mcp-Brasil/mcp-brasil"
+Issues = "https://github.com/Mcp-Brasil/mcp-brasil/issues"
+Changelog = "https://github.com/Mcp-Brasil/mcp-brasil/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/Mcp-Brasil/mcp-brasil/tree/main/docs"
+
+[project.scripts]
+mcp-brasil = "mcp_brasil.server:main"
+
 [project.optional-dependencies]
 llm = ["anthropic>=0.40"]
-code-mode = ["fastmcp[code-mode]"]
+code-mode = ["fastmcp[code-mode]>=4.2,<5"]
 
 [dependency-groups]
 dev = [
@@ -84,14 +95,14 @@ build-backend = "hatchling.build"
 packages = ["src/mcp_brasil"]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 99
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 strict = true
 warn_return_any = true
 warn_unused_configs = true
@@ -99,6 +110,7 @@ warn_unused_configs = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 # --- Release ---
 

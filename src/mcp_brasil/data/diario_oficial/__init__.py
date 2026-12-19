@@ -10,7 +10,7 @@ FEATURE_META = FeatureMeta(
         "decretos, portarias e atos administrativos."
     ),
     version="0.2.0",
-    api_base="https://api.queridodiario.ok.org.br",
+    api_base="https://api.queridodiario.org.br",
     requires_auth=False,
     tags=[
         "diario-oficial",

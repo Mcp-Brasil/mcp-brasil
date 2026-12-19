@@ -11,6 +11,7 @@ from mcp_brasil.data.compras.pncp.constants import (
     CONTRATOS_URL,
     FORNECEDORES_URL,
     ORGAOS_URL,
+    PCA_CONSULTA_URL,
 )
 
 # Common test dates (YYYYMMDD)
@@ -549,3 +550,25 @@ class TestConsultarOrgao:
         assert o.poder == "Executivo"
         assert o.uf == "São Paulo"
         assert o.municipio == "Campinas"
+
+
+# ---------------------------------------------------------------------------
+# buscar_pca
+# ---------------------------------------------------------------------------
+
+
+class TestBuscarPca:
+    def test_url_tem_barra_final(self) -> None:
+        """/v1/pca devolve 403 no PNCP; só /v1/pca/ responde."""
+        assert PCA_CONSULTA_URL == "https://pncp.gov.br/api/consulta/v1/pca/"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_chama_a_rota_com_barra_final(self) -> None:
+        route = respx.get(PCA_CONSULTA_URL).mock(
+            return_value=httpx.Response(200, json={"data": [], "totalRegistros": 0})
+        )
+        result = await client.buscar_pca(2025)
+        assert route.called
+        assert route.calls.last.request.url.path == "/api/consulta/v1/pca/"
+        assert result.total == 0
