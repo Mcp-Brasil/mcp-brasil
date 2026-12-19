@@ -9,7 +9,7 @@
 
 [![License: MIT (code)](https://img.shields.io/badge/code-MIT-yellow.svg)](LICENSE) [![Sources: see SOURCES.md](https://img.shields.io/badge/data-see%20SOURCES.md-blue)](SOURCES.md) [![AUP](https://img.shields.io/badge/use-ACCEPTABLE__USE.md-orange)](ACCEPTABLE_USE.md)
 
-523 tools · 126 resources · 97 prompts · 69 features · 15 áreas temáticas
+521 tools · 126 resources · 97 prompts · 69 features · 15 áreas temáticas
 
 Conecte AI agents (Claude, GPT, Copilot, etc.) a dados governamentais do Brasil — economia, legislação, transparência, judiciário, eleições, meio ambiente, saúde, educação, segurança pública, fiscal subnacional, aviação e mais.
 
@@ -27,11 +27,11 @@ Conecte AI agents (Claude, GPT, Copilot, etc.) a dados governamentais do Brasil 
 
 ## Features
 
-- **523 tools** em 69 features cobrindo 15 áreas — economia, legislativo, transparência, judiciário, eleitoral, ambiental, saúde, educação, segurança pública, compras públicas, fiscal subnacional, aviação, energia e mais
+- **521 tools** em 69 features cobrindo 15 áreas — economia, legislativo, transparência, judiciário, eleitoral, ambiental, saúde, educação, segurança pública, compras públicas, fiscal subnacional, aviação, energia e mais
 - **Datasets grandes com cache local** — SIAPA (~813k imóveis), TSE 2014-2024 (candidatos, bens, votação, redes sociais, FEFC), ANP preços de combustíveis, INEP Censo Escolar e ENEM, ISP-RJ segurança pública, ANAC aeronaves e voos regulares — SQL via DuckDB embedded, opt-in via env
 - **Cross-referencing** com `planejar_consulta` — cria planos de execução combinando múltiplas APIs (ex: gastos de um deputado + votações + proposições)
 - **Execução em lote** com `executar_lote` — dispara consultas em paralelo numa única chamada
-- **Smart discovery** — BM25 search transform filtra 523 tools para só mostrar as relevantes ao contexto
+- **Smart discovery** — BM25 search transform filtra 521 tools para só mostrar as relevantes ao contexto
 - **Auto-registry** — adicionar uma feature é criar uma pasta; zero configuração manual
 - **Async everywhere** — httpx async + Pydantic v2 + rate limiting com backoff
 
@@ -197,7 +197,7 @@ Contagens conferidas contra o código em dez/2026. Legenda:
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
 | `datajud` | DataJud/CNJ — processos judiciais, movimentações | 12 |
-| `jurisprudencia` | ⚠️ **instável** ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26): os três tribunais estão atrás de WAF e as buscas voltam vazias) — STF, STJ e TST: acórdãos, súmulas, decisões | 6 |
+| `jurisprudencia` | STF e TST: acórdãos, súmulas, repercussão geral, informativos. STJ indisponível (a busca do SCON está atrás de desafio do Cloudflare, [#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)) | 5 |
 
 ### Eleitoral
 
