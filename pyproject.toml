@@ -57,6 +57,16 @@ dependencies = [
     "openpyxl>=3.1.5",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Mcp-Brasil/mcp-brasil"
+Repository = "https://github.com/Mcp-Brasil/mcp-brasil"
+Issues = "https://github.com/Mcp-Brasil/mcp-brasil/issues"
+Changelog = "https://github.com/Mcp-Brasil/mcp-brasil/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/Mcp-Brasil/mcp-brasil/tree/main/docs"
+
+[project.scripts]
+mcp-brasil = "mcp_brasil.server:main"
+
 [project.optional-dependencies]
 llm = ["anthropic>=0.40"]
 code-mode = ["fastmcp[code-mode]>=4.2,<5"]
