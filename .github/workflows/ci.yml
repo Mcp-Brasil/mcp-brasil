@@ -34,3 +34,32 @@ jobs:
 
       - name: Test
         run: uv run pytest -v
+
+  # O job acima testa o uv.lock, mas quem instala do PyPI resolve as versões
+  # mais novas que os pisos do pyproject permitem. Este job resolve do zero,
+  # sem o lock, para o CI pegar quebra de dependência antes do usuário.
+  latest:
+    name: ci (latest deps)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install Python 3.14
+        run: uv python install 3.14
+
+      - name: Install dependencies (sem lock, versões mais novas)
+        run: |
+          rm uv.lock
+          uv sync --group dev --python 3.14
+
+      - name: Versões resolvidas
+        run: uv pip list | grep -Ei '^(fastmcp|mcp|pydantic|httpx|starlette|anthropic) '
+
+      - name: Type check
+        run: uv run mypy src/mcp_brasil/
+
+      - name: Test
+        run: uv run pytest -q
