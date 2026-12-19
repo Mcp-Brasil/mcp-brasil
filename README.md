@@ -173,7 +173,7 @@ Conecte o server e faça perguntas em linguagem natural:
 | `tce_rj` | TCE-RJ — licitações, contratos, obras, penalidades, concessões | 7 |
 | `tce_rs` | TCE-RS — educação, saúde, gestão fiscal (LRF) | 5 |
 | `tce_pe` | TCE-PE — licitações, contratos, despesas, fornecedores | 5 |
-| `tce_ce` | TCE-CE — licitações, contratos, empenhos | 4 |
+| `tce_ce` | TCE-CE — licitações, contratos (com contratado), empenhos (SIM 2.0) | 4 |
 | `tce_es` | TCE-ES — licitações, contratos, obras públicas | 4 |
 | `tce_rn` | TCE-RN — jurisdicionados, licitações, contratos | 5 |
 | `tce_pi` | TCE-PI — prefeituras, despesas, receitas | 5 |
@@ -329,6 +329,8 @@ META_ACCESS_TOKEN=seu-token
 | `TRANSPARENCIA_API_KEY` | — | Chave do Portal da Transparência |
 | `DATAJUD_API_KEY` | — | Chave do DataJud/CNJ |
 | `META_ACCESS_TOKEN` | — | Token da [Meta Ad Library API](https://www.facebook.com/ads/library/api/) |
+| `MCP_BRASIL_FEATURES` | — | Allowlist CSV de features a expor. Vazio = todas. Ex: `ibge,brasilapi,bacen` |
+| `MCP_BRASIL_FEATURES_DISABLED` | — | Denylist CSV de features a nao registrar. Tem precedencia sobre a allowlist |
 | `MCP_BRASIL_TOOL_SEARCH` | `bm25` | Modo de discovery: `bm25`, `code_mode` ou `none` |
 | `MCP_BRASIL_HTTP_TIMEOUT` | `30.0` | Timeout HTTP em segundos |
 | `MCP_BRASIL_HTTP_MAX_RETRIES` | `3` | Máximo de retentativas HTTP |
