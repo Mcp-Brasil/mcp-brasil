@@ -10,6 +10,7 @@ from __future__ import annotations
 from fastmcp import Context
 
 from mcp_brasil._shared.formatting import format_number_br
+from mcp_brasil.exceptions import HttpClientError
 
 from . import client
 from .constants import DOCUMENTACAO_URL
@@ -44,7 +45,14 @@ async def consultar_cep_detalhado(cep: str, ctx: Context) -> str:
         Endereço, localização e pontos próximos, com as fontes dos dados.
     """
     await ctx.info(f"Consultando CEP {cep} no Encontra CEP...")
-    info = await client.consultar_cep(cep)
+    try:
+        info = await client.consultar_cep(cep)
+    except ValueError as exc:
+        return str(exc)
+    except HttpClientError as exc:
+        if "HTTP 404" in str(exc):
+            return f"CEP {cep} não encontrado no Encontra CEP."
+        return f"Não foi possível consultar o CEP {cep} no Encontra CEP agora. Detalhe: {exc}"
 
     end = info.endereco
     mun = info.municipio

@@ -7,6 +7,7 @@ import pytest
 
 from mcp_brasil.data.encontracep.schemas import CepInfo
 from mcp_brasil.data.encontracep.tools import consultar_cep_detalhado
+from mcp_brasil.exceptions import HttpClientError
 
 CLIENT_MODULE = "mcp_brasil.data.encontracep.client"
 
@@ -41,3 +42,25 @@ async def test_resposta_minima() -> None:
         out = await consultar_cep_detalhado("69900000", _ctx())
     assert "Rio Branco/AC" in out
     assert "Coordenadas" not in out
+
+
+@pytest.mark.asyncio
+async def test_cep_inexistente_vira_mensagem() -> None:
+    erro = HttpClientError("HTTP 404 from https://encontracep.com.br/api/v1/cep/00000000: {}")
+    with patch(f"{CLIENT_MODULE}.consultar_cep", new_callable=AsyncMock, side_effect=erro):
+        out = await consultar_cep_detalhado("00000-000", _ctx())
+    assert out == "CEP 00000-000 não encontrado no Encontra CEP."
+
+
+@pytest.mark.asyncio
+async def test_falha_da_fonte_vira_mensagem() -> None:
+    erro = HttpClientError("Request to https://encontracep.com.br failed after 4 attempts")
+    with patch(f"{CLIENT_MODULE}.consultar_cep", new_callable=AsyncMock, side_effect=erro):
+        out = await consultar_cep_detalhado("01310100", _ctx())
+    assert "Não foi possível consultar o CEP 01310100" in out
+
+
+@pytest.mark.asyncio
+async def test_cep_mal_formado_vira_mensagem() -> None:
+    out = await consultar_cep_detalhado("123", _ctx())
+    assert "CEP inválido" in out
