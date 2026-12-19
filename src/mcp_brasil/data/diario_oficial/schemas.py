@@ -65,10 +65,27 @@ class PublicacaoDOU(BaseModel):
     conteudo: str | None = None
     assinante: str | None = None
     cargo_assinante: str | None = None
+    url: str | None = None
 
 
 class ResultadoDOU(BaseModel):
-    """Resultado paginado de busca no DOU."""
+    """Resultado paginado de busca no DOU.
+
+    Na fonte atual (pesquisa.in.gov.br) cada item é uma página de edição que
+    contém o termo, com um trecho do texto.
+    """
 
     total: int = 0
     publicacoes: list[PublicacaoDOU] = []
+    aviso: str | None = None
+
+
+class EdicaoDOU(BaseModel):
+    """Uma edição (jornal) do DOU publicada numa data."""
+
+    jornal: str
+    nome: str
+    edicao: str | None = None
+    data: str | None = None
+    paginas: int | None = None
+    url: str | None = None

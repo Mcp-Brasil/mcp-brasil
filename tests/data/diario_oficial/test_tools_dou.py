@@ -3,15 +3,20 @@
 Tools are tested by mocking client_dou functions (never HTTP).
 """
 
+from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from mcp_brasil.data.diario_oficial import tools_dou
-from mcp_brasil.data.diario_oficial.schemas import PublicacaoDOU, ResultadoDOU
+from mcp_brasil.data.diario_oficial.schemas import EdicaoDOU, PublicacaoDOU, ResultadoDOU
 from mcp_brasil.exceptions import HttpClientError
 
 CLIENT_MODULE = "mcp_brasil.data.diario_oficial.client_dou"
+URL_PAGINA = (
+    "https://pesquisa.in.gov.br/imprensa/jsp/visualiza/index.jsp"
+    "?jornal=515&pagina=397&data=18/12/2026"
+)
 
 
 def _mock_ctx() -> MagicMock:
@@ -23,250 +28,177 @@ def _mock_ctx() -> MagicMock:
 
 
 def _sample_pub(**overrides: object) -> PublicacaoDOU:
-    """Create a sample DOU publication with defaults."""
-    defaults = {
-        "titulo": "Portaria nº 123",
-        "resumo": "Dispõe sobre medidas administrativas",
-        "url_titulo": "portaria-123-2024",
-        "orgao": "Ministério da Saúde",
-        "tipo_publicacao": "Portaria",
-        "secao": "DO1",
-        "data_publicacao": "2024-01-15",
-        "edicao": "42",
-        "pagina": "10",
-        "assinante": "João Silva",
-        "cargo_assinante": "Ministro",
+    """A search hit as returned by the client (page of an edition)."""
+    defaults: dict[str, object] = {
+        "titulo": "Diário Oficial da União - Seção 1 Edição nr 238 de 18/12/2026 - Pág. 397",
+        "resumo": "ATO Nº 1.398, DE 17 DE DEZEMBRO DE 2026 Decreta a liquidação extrajudicial",
+        "secao": "Diário Oficial da União - Seção 1",
+        "data_publicacao": "18/12/2026",
+        "edicao": "238",
+        "pagina": "397",
+        "url": URL_PAGINA,
     }
     defaults.update(overrides)
-    return PublicacaoDOU(**defaults)
+    return PublicacaoDOU(**defaults)  # type: ignore[arg-type]
 
 
-# ---------------------------------------------------------------------------
-# dou_buscar
-# ---------------------------------------------------------------------------
+def _patch_buscar(**kwargs: object) -> object:
+    return patch(f"{CLIENT_MODULE}.buscar_dou", new_callable=AsyncMock, **kwargs)
 
 
 class TestDouBuscar:
     @pytest.mark.asyncio
     async def test_formats_results(self) -> None:
         mock_data = ResultadoDOU(total=1, publicacoes=[_sample_pub()])
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools_dou.dou_buscar("portaria", ctx)
-        assert "Portaria nº 123" in result
-        assert "Ministério da Saúde" in result
-        assert "2024-01-15" in result
-        assert "João Silva" in result
-        assert "1 publicações" in result
+        with _patch_buscar(return_value=mock_data):
+            result = await tools_dou.dou_buscar("liquidação extrajudicial", _mock_ctx())
+        assert "Edição nr 238 de 18/12/2026 - Pág. 397" in result
+        assert "liquidação extrajudicial" in result
+        assert URL_PAGINA in result
 
     @pytest.mark.asyncio
     async def test_empty_results(self) -> None:
-        mock_data = ResultadoDOU(total=0, publicacoes=[])
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools_dou.dou_buscar("inexistente", ctx)
+        with _patch_buscar(return_value=ResultadoDOU(total=0, publicacoes=[])):
+            result = await tools_dou.dou_buscar("xyzinexistente", _mock_ctx())
         assert "Nenhuma publicação encontrada" in result
 
     @pytest.mark.asyncio
     async def test_pagination_hint(self) -> None:
-        pubs = [_sample_pub(titulo=f"Pub {i}") for i in range(20)]
-        mock_data = ResultadoDOU(total=50, publicacoes=pubs)
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools_dou.dou_buscar("teste", ctx)
+        mock_data = ResultadoDOU(total=25, publicacoes=[_sample_pub() for _ in range(10)])
+        with _patch_buscar(return_value=mock_data):
+            result = await tools_dou.dou_buscar("decreto", _mock_ctx())
+        assert "Mostrando 1 a 10 de 25" in result
         assert "pagina=1" in result
-        assert "50" in result
+
+    @pytest.mark.asyncio
+    async def test_shows_period_warning(self) -> None:
+        mock_data = ResultadoDOU(
+            total=1, publicacoes=[_sample_pub()], aviso="o período foi limitado"
+        )
+        with _patch_buscar(return_value=mock_data):
+            result = await tools_dou.dou_buscar("decreto", _mock_ctx())
+        assert "o período foi limitado" in result
 
     @pytest.mark.asyncio
     async def test_source_error_is_not_empty_result(self) -> None:
-        """Client HTTP errors surface as outage, not "no results" (issue #22)."""
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            side_effect=HttpClientError("Busca DOU indisponível (HTTP 404 em ...)"),
-        ):
-            result = await tools_dou.dou_buscar("portaria", ctx)
-        assert "indisponível" in result
-        assert "Nenhuma publicação encontrada" not in result
-
-
-# ---------------------------------------------------------------------------
-# dou_ler_publicacao
-# ---------------------------------------------------------------------------
-
-
-class TestDouLerPublicacao:
-    @pytest.mark.asyncio
-    async def test_formats_article(self) -> None:
-        pub = _sample_pub(conteudo="Texto completo da portaria para leitura")
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.ler_publicacao_dou",
-            new_callable=AsyncMock,
-            return_value=pub,
-        ):
-            result = await tools_dou.dou_ler_publicacao("portaria-123", ctx)
-        assert "Portaria nº 123" in result
-        assert "Texto completo" in result
-        assert "João Silva" in result
-        assert "Ministro" in result
-
-    @pytest.mark.asyncio
-    async def test_not_found(self) -> None:
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.ler_publicacao_dou",
-            new_callable=AsyncMock,
-            return_value=None,
-        ):
-            result = await tools_dou.dou_ler_publicacao("nao-existe", ctx)
-        assert "não encontrada" in result
-
-
-# ---------------------------------------------------------------------------
-# dou_edicao_do_dia
-# ---------------------------------------------------------------------------
-
-
-class TestDouEdicaoDoDia:
-    @pytest.mark.asyncio
-    async def test_formats_edition(self) -> None:
-        pubs = [
-            _sample_pub(titulo="Portaria A", tipo_publicacao="Portaria", orgao="Órgão A"),
-            _sample_pub(titulo="Decreto B", tipo_publicacao="Decreto", orgao="Órgão B"),
-        ]
-        mock_data = ResultadoDOU(total=2, publicacoes=pubs)
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools_dou.dou_edicao_do_dia("2024-01-15", ctx)
-        assert "2024-01-15" in result
-        assert "Portaria A" in result
-        assert "Decreto B" in result
-        assert "2 publicações" in result
-
-    @pytest.mark.asyncio
-    async def test_empty_edition(self) -> None:
-        mock_data = ResultadoDOU(total=0, publicacoes=[])
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools_dou.dou_edicao_do_dia("2024-12-25", ctx)
-        assert "Nenhuma publicação" in result
-
-    @pytest.mark.asyncio
-    async def test_source_error_is_not_empty_result(self) -> None:
-        """Client HTTP errors surface as outage, not "no results" (issue #22)."""
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            side_effect=HttpClientError("Busca DOU indisponível (HTTP 404 em ...)"),
-        ):
-            result = await tools_dou.dou_edicao_do_dia("2024-01-15", ctx)
+        with _patch_buscar(side_effect=HttpClientError("Busca DOU indisponível (HTTP 503)")):
+            result = await tools_dou.dou_buscar("portaria", _mock_ctx())
         assert "indisponível" in result
         assert "Nenhuma publicação" not in result
 
+    @pytest.mark.asyncio
+    async def test_invalid_argument_message(self) -> None:
+        with _patch_buscar(side_effect=ValueError("Seção inválida: 'X'.")):
+            result = await tools_dou.dou_buscar("portaria", _mock_ctx(), secao="X")
+        assert result == "Seção inválida: 'X'."
 
-# ---------------------------------------------------------------------------
-# dou_buscar_por_orgao
-# ---------------------------------------------------------------------------
+
+class TestDouEdicaoDoDia:
+    EDICOES: ClassVar[list[EdicaoDOU]] = [
+        EdicaoDOU(
+            jornal="515",
+            nome="Diário Oficial da União - Seção 1",
+            edicao="238",
+            data="18/12/2026",
+            paginas=441,
+            url="https://pesquisa.in.gov.br/imprensa/jsp/visualiza/index.jsp?jornal=515&pagina=1&data=18/12/2026",
+        ),
+        EdicaoDOU(
+            jornal="603",
+            nome="DOU - Seção 1 - Edição Extra D",
+            edicao="238",
+            data="18/12/2026",
+            paginas=151,
+        ),
+        EdicaoDOU(jornal="530", nome="Diário Oficial da União - Seção 3", paginas=798),
+    ]
+
+    def _patch(self, **kwargs: object) -> object:
+        return patch(f"{CLIENT_MODULE}.listar_edicoes", new_callable=AsyncMock, **kwargs)
+
+    @pytest.mark.asyncio
+    async def test_lists_editions(self) -> None:
+        with self._patch(return_value=self.EDICOES):
+            result = await tools_dou.dou_edicao_do_dia("2026-12-18", _mock_ctx())
+        assert "Edições do DOU de 2026-12-18** (3)" in result
+        assert "edição 238, 441 páginas" in result
+        assert "jornal=515&pagina=1" in result
+
+    @pytest.mark.asyncio
+    async def test_filters_section(self) -> None:
+        with self._patch(return_value=self.EDICOES):
+            result = await tools_dou.dou_edicao_do_dia("2026-12-18", _mock_ctx(), "SECAO_1")
+        assert "Seção 1" in result and "Edição Extra D" in result
+        assert "Seção 3" not in result
+
+    @pytest.mark.asyncio
+    async def test_filters_extra(self) -> None:
+        with self._patch(return_value=self.EDICOES):
+            result = await tools_dou.dou_edicao_do_dia("2026-12-18", _mock_ctx(), "EDICAO_EXTRA")
+        assert "(1)" in result and "Edição Extra D" in result
+
+    @pytest.mark.asyncio
+    async def test_no_edition(self) -> None:
+        with self._patch(return_value=[]):
+            result = await tools_dou.dou_edicao_do_dia("2026-12-20", _mock_ctx())
+        assert "Nenhuma edição do DOU publicada em 2026-12-20" in result
+
+    @pytest.mark.asyncio
+    async def test_source_error_is_not_empty_result(self) -> None:
+        with self._patch(side_effect=HttpClientError("Lista de edições do DOU indisponível")):
+            result = await tools_dou.dou_edicao_do_dia("2026-12-18", _mock_ctx())
+        assert "indisponível" in result
+        assert "Nenhuma edição" not in result
 
 
 class TestDouBuscarPorOrgao:
     @pytest.mark.asyncio
     async def test_formats_results(self) -> None:
-        pubs = [_sample_pub(titulo="Portaria X", orgao="ANVISA")]
-        mock_data = ResultadoDOU(total=1, publicacoes=pubs)
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools_dou.dou_buscar_por_orgao("ANVISA", ctx)
-        assert "ANVISA" in result
-        assert "Portaria X" in result
+        mock_data = ResultadoDOU(total=36, publicacoes=[_sample_pub()])
+        with _patch_buscar(return_value=mock_data) as mock_client:
+            result = await tools_dou.dou_buscar_por_orgao("Banco Central do Brasil", _mock_ctx())
+        assert "**Banco Central do Brasil** — 36 páginas" in result
+        assert mock_client.call_args.kwargs["orgao"] == "Banco Central do Brasil"
+        assert mock_client.call_args.kwargs["termo"] == ""
 
     @pytest.mark.asyncio
     async def test_empty_results(self) -> None:
-        mock_data = ResultadoDOU(total=0, publicacoes=[])
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools_dou.dou_buscar_por_orgao("Órgão X", ctx)
+        with _patch_buscar(return_value=ResultadoDOU(total=0, publicacoes=[])):
+            result = await tools_dou.dou_buscar_por_orgao("Órgão Inexistente", _mock_ctx())
         assert "Nenhuma publicação" in result
 
-
-# ---------------------------------------------------------------------------
-# dou_buscar_avancado
-# ---------------------------------------------------------------------------
+    @pytest.mark.asyncio
+    async def test_source_error_is_not_empty_result(self) -> None:
+        with _patch_buscar(side_effect=HttpClientError("Busca DOU indisponível")):
+            result = await tools_dou.dou_buscar_por_orgao("IBAMA", _mock_ctx())
+        assert "indisponível" in result
+        assert "Nenhuma publicação" not in result
 
 
 class TestDouBuscarAvancado:
     @pytest.mark.asyncio
     async def test_formats_results(self) -> None:
-        pubs = [_sample_pub()]
-        mock_data = ResultadoDOU(total=1, publicacoes=pubs)
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
+        mock_data = ResultadoDOU(total=1, publicacoes=[_sample_pub()])
+        with _patch_buscar(return_value=mock_data):
             result = await tools_dou.dou_buscar_avancado(
-                ctx, termo="teste", orgao="IBAMA", tipo="Portaria"
+                _mock_ctx(), termo="liquidação", tipo="Ato"
             )
-        assert "Portaria nº 123" in result
-        assert "1 resultados" in result
+        assert "Busca avançada DOU" in result
+        assert "tipo='Ato'" in result
+        assert URL_PAGINA in result
 
     @pytest.mark.asyncio
     async def test_empty_results(self) -> None:
-        mock_data = ResultadoDOU(total=0, publicacoes=[])
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools_dou.dou_buscar_avancado(ctx, termo="inexistente")
+        with _patch_buscar(return_value=ResultadoDOU(total=0, publicacoes=[])):
+            result = await tools_dou.dou_buscar_avancado(_mock_ctx(), termo="xyz")
         assert "Nenhuma publicação encontrada" in result
 
     @pytest.mark.asyncio
-    async def test_date_range_uses_personalizado(self) -> None:
-        mock_data = ResultadoDOU(total=0, publicacoes=[])
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.buscar_dou",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ) as mock_client:
+    async def test_passes_dates(self) -> None:
+        with _patch_buscar(return_value=ResultadoDOU(total=0, publicacoes=[])) as mock_client:
             await tools_dou.dou_buscar_avancado(
-                ctx, data_inicio="2024-01-01", data_fim="2024-06-30"
+                _mock_ctx(), termo="edital", data_inicio="2026-01-01", data_fim="2026-06-30"
             )
-        call_kwargs = mock_client.call_args.kwargs
-        assert call_kwargs["periodo"] == "PERSONALIZADO"
-        assert call_kwargs["data_inicio"] == "2024-01-01"
-        assert call_kwargs["data_fim"] == "2024-06-30"
+        kwargs = mock_client.call_args.kwargs
+        assert kwargs["data_inicio"] == "2026-01-01"
+        assert kwargs["data_fim"] == "2026-06-30"

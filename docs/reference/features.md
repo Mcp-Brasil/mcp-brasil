@@ -683,7 +683,7 @@ Catalogo central de datasets abertos do governo federal (dados.gov.br).
 
 ---
 
-### `diario_oficial` — Querido Diario + DOU (11 tools)
+### `diario_oficial` — Querido Diario + DOU (10 tools)
 
 Diarios oficiais de 5.000+ municipios (Querido Diario) e Diario Oficial da Uniao (DOU federal).
 
@@ -698,15 +698,19 @@ Diarios oficiais de 5.000+ municipios (Querido Diario) e Diario Oficial da Uniao
 | `diario_oficial_listar_diarios_recentes` | Publicacoes recentes de um municipio |
 | `diario_oficial_buscar_diario_unificado` | Busca unificada (municipios + DOU federal) |
 
-**DOU — Diario Oficial da Uniao (5):**
+**DOU — Diario Oficial da Uniao (4):**
+
+Fonte: portal de pesquisa da Imprensa Nacional (`pesquisa.in.gov.br`), que indexa
+as paginas das edicoes. Cada resultado e uma pagina do DOU com um trecho e o link
+da pagina. O `www.in.gov.br` (busca e leitura por ato) redireciona para a home da
+Imprensa Nacional desde dez/2026, por isso nao ha mais leitura do ato isolado.
 
 | Tool | Descricao |
 |------|-----------|
-| `diario_oficial_dou_buscar` | Busca publicacoes no DOU por termo, secao, periodo |
-| `diario_oficial_dou_ler_publicacao` | Le conteudo completo de uma publicacao do DOU |
-| `diario_oficial_dou_edicao_do_dia` | Publicacoes de uma edicao do DOU por data e secao |
-| `diario_oficial_dou_buscar_por_orgao` | Publicacoes de um orgao especifico no DOU |
-| `diario_oficial_dou_buscar_avancado` | Busca avancada com todos os filtros combinados |
+| `diario_oficial_dou_buscar` | Busca texto nas paginas do DOU por termo, secao e periodo |
+| `diario_oficial_dou_edicao_do_dia` | Edicoes (secoes e extras) publicadas numa data, com paginas e links |
+| `diario_oficial_dou_buscar_por_orgao` | Paginas do DOU que citam um orgao |
+| `diario_oficial_dou_buscar_avancado` | Busca com termo, orgao, tipo de ato e intervalo de datas |
 
 **Chave:** Nenhuma
 

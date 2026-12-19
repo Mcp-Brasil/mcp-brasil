@@ -15,7 +15,7 @@ from mcp_brasil._shared.formatting import markdown_table
 from mcp_brasil.exceptions import HttpClientError
 
 from . import client, client_dou
-from .constants import CAPITAIS_COBERTAS, DOU_ARTICLE_URL
+from .constants import CAPITAIS_COBERTAS
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
@@ -269,9 +269,11 @@ async def buscar_diario_unificado(
                 data_fim=data_fim,
                 tamanho=10,
             )
+        except ValueError as exc:
+            lines.append(f"## DOU Federal — {exc}\n")
         except HttpClientError as exc:
             lines.append("## DOU Federal — fonte indisponível\n")
-            lines.append(f"*A busca no DOU (in.gov.br) falhou: {exc}*\n")
+            lines.append(f"*A busca no DOU (pesquisa.in.gov.br) falhou: {exc}*\n")
         else:
             lines.append(f"## DOU Federal — {dou_result.total} resultados\n")
             if dou_result.publicacoes:
@@ -285,9 +287,8 @@ async def buscar_diario_unificado(
                     lines.append(f"{i}. **{p.titulo or 'Sem título'}**{meta_str}")
                     if p.resumo:
                         lines.append(f"   > {p.resumo[:200]}...")
-                    if p.url_titulo:
-                        url = f"{DOU_ARTICLE_URL}/{p.url_titulo}"
-                        lines.append(f"   [Ler completo]({url})")
+                    if p.url:
+                        lines.append(f"   [Abrir a página no DOU]({p.url})")
                 lines.append("")
             else:
                 lines.append("*Nenhum resultado no DOU.*\n")

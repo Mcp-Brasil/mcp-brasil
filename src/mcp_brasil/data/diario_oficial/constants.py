@@ -47,31 +47,51 @@ UFS_COBERTAS = sorted({v.split("/")[1] for v in CAPITAIS_COBERTAS.values()})
 # DOU — Diário Oficial da União (Imprensa Nacional / in.gov.br)
 # =============================================================================
 
-DOU_API_BASE = "https://www.in.gov.br"
-DOU_SEARCH_URL = f"{DOU_API_BASE}/consulta/-/buscar/dou"
-DOU_ARTICLE_URL = f"{DOU_API_BASE}/en/web/dou/-"
+# Desde dez/2026 todo o www.in.gov.br (busca /consulta/-/buscar/dou, leitura
+# /web/dou/-/..., leiturajornal) redireciona para a home de
+# gov.br/imprensanacional, sem API. A busca textual que continua no ar é a do
+# portal de pesquisa da Imprensa Nacional (pesquisa.in.gov.br), que indexa as
+# PÁGINAS das edições (não os atos um a um) e devolve HTML. Issue #22.
+DOU_API_BASE = "https://pesquisa.in.gov.br/imprensa"
+DOU_SEARCH_URL = f"{DOU_API_BASE}/core/consulta.action"
+DOU_EDICOES_URL = f"{DOU_API_BASE}/core/jornalList.action"
+DOU_PAGINA_URL = f"{DOU_API_BASE}/jsp/visualiza/index.jsp"
+DOU_RESULTADOS_POR_PAGINA = 10  # fixo no portal
+
+# Códigos de "jornal" do portal por seção (copiados do formulário de pesquisa
+# avançada). 515/529/530 são as seções 1/2/3 do dia; 600-677 são as edições
+# extras (A, B, C...) de cada seção.
+_JORNAIS_SECAO_1 = (
+    "1,1000,1010,1020,515,521,522,531,535,536,523,532,600,601,602,603,612,613,614,"
+    "615,616,617,618,619,620,621,622,623,624,625,626,627,628,629,630,631,632,633,701"
+)
+_JORNAIS_SECAO_2 = (
+    "2,2000,529,525,604,605,606,607,634,635,636,637,638,639,640,641,642,643,644,645,"
+    "646,647,648,649,650,651,652,653,654,655,702"
+)
+_JORNAIS_SECAO_3 = (
+    "3,3000,3020,1040,526,530,608,609,610,611,656,657,658,659,660,661,662,663,664,"
+    "665,666,667,668,669,670,671,672,673,674,675,676,677"
+)
+_JORNAIS_EXTRA = ",".join(
+    ["1000", "1010", "1020", "2000", "3000", "3020", "701", "702"]
+    + [str(c) for c in range(600, 678)]
+)
 
 DOU_SECTIONS = {
-    "SECAO_1": "do1",
-    "SECAO_2": "do2",
-    "SECAO_3": "do3",
-    "EDICAO_EXTRA": "doe",
-    "EDICAO_SUPLEMENTAR": "dos",
-    "TODOS": "",
+    "SECAO_1": _JORNAIS_SECAO_1,
+    "SECAO_2": _JORNAIS_SECAO_2,
+    "SECAO_3": _JORNAIS_SECAO_3,
+    "EDICAO_EXTRA": _JORNAIS_EXTRA,
+    "TODOS": ",".join([_JORNAIS_SECAO_1, _JORNAIS_SECAO_2, _JORNAIS_SECAO_3]),
 }
 
-DOU_FIELDS = {
-    "TUDO": "TUDO",
-    "TITULO": "TITULO",
-    "CONTEUDO": "CONTEUDO",
-}
-
+# Período relativo → dias para trás a partir de hoje (ANO = desde 1º de janeiro).
 DOU_PERIODS = {
-    "DIA": "dia",
-    "SEMANA": "semana",
-    "MES": "mes",
-    "ANO": "ano",
-    "PERSONALIZADO": "personalizado",
+    "DIA": 0,
+    "SEMANA": 6,
+    "MES": 30,
+    "ANO": None,
 }
 
 # Seções com descrição (para resources)
