@@ -12,7 +12,7 @@ from fastmcp import Context
 from mcp_brasil._shared.formatting import format_brl, format_number_br, markdown_table
 
 from . import client
-from .constants import CARGO_CODES_CDN
+from .constants import CARGO_CODES_CDN, CDN_SEM_ARQUIVO
 
 
 async def anos_eleitorais() -> str:
@@ -377,7 +377,7 @@ async def resultado_nacional(
         return str(e)
 
     if resultado is None or not resultado.candidatos:
-        return f"Resultado não encontrado para {cargo} {ano} turno {turno}."
+        return f"Resultado não encontrado para {cargo} {ano} turno {turno}." + CDN_SEM_ARQUIVO
 
     header_lines = [
         f"**Resultado Nacional — {cargo.replace('_', ' ').title()} {ano} (T{turno})**\n",
@@ -439,7 +439,10 @@ async def resultado_por_estado(
         return str(e)
 
     if resultado is None or not resultado.candidatos:
-        return f"Resultado não encontrado para {cargo} {ano} T{turno} em {uf.upper()}."
+        return (
+            f"Resultado não encontrado para {cargo} {ano} T{turno} em {uf.upper()}."
+            + CDN_SEM_ARQUIVO
+        )
 
     header_lines = [
         f"**Resultado {uf.upper()} — {cargo.replace('_', ' ').title()} {ano} (T{turno})**\n",
@@ -493,7 +496,7 @@ async def mapa_resultado_estados(
         return str(e)
 
     if not resultados:
-        return f"Nenhum resultado encontrado para {cargo} {ano} turno {turno}."
+        return f"Nenhum resultado encontrado para {cargo} {ano} turno {turno}." + CDN_SEM_ARQUIVO
 
     rows = []
     for r in sorted(resultados, key=lambda x: (x.uf or "").upper()):
@@ -603,7 +606,7 @@ async def resultado_por_municipio(
     if resultado is None or not resultado.candidatos:
         return (
             f"Resultado não encontrado para {cargo} {ano} T{turno} "
-            f"em {uf.upper()} município {cod_tse}."
+            f"em {uf.upper()} município {cod_tse}." + CDN_SEM_ARQUIVO
         )
 
     header_lines = [
@@ -662,7 +665,7 @@ async def apuracao_status(
         return str(e)
 
     if resultado is None:
-        return f"Dados de apuração não encontrados para {cargo} {ano} T{turno}."
+        return f"Dados de apuração não encontrados para {cargo} {ano} T{turno}." + CDN_SEM_ARQUIVO
 
     lines = [
         f"**Status da Apuração — {cargo.replace('_', ' ').title()} {ano} (T{turno})**",

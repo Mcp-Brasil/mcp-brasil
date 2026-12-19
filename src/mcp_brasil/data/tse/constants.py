@@ -18,6 +18,15 @@ DEFAULT_PAGE_SIZE = 50
 RESULTADOS_CDN_BASE = "https://resultados.tse.jus.br/oficial"
 RESULTADOS_CONFIG_URL = f"{RESULTADOS_CDN_BASE}/comum/config/ele-c.json"
 
+# Sufixo das respostas "não encontrado" do CDN: o arquivo não existe lá (HTTP 404).
+# O TSE tira do CDN as eleições antigas quando publica as novas (em dez/2026 o
+# config lista 2024 e 2026; os arquivos de 2022 respondem 404).
+CDN_SEM_ARQUIVO = (
+    " O CDN de resultados do TSE (resultados.tse.jus.br) não tem esse arquivo "
+    "(HTTP 404). O TSE retira do CDN as eleições antigas quando publica as novas; "
+    "confira as eleições publicadas em " + RESULTADOS_CONFIG_URL + "."
+)
+
 # Mapeamento cargo → código CDN (formato 4 dígitos zero-padded)
 CARGO_CODES_CDN: dict[str, str] = {
     "presidente": "0001",

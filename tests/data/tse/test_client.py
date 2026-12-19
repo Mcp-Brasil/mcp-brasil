@@ -1,5 +1,7 @@
 """Tests for the TSE HTTP client."""
 
+from unittest.mock import patch
+
 import httpx
 import pytest
 import respx
@@ -11,6 +13,7 @@ from mcp_brasil.data.tse.constants import (
     PRESTADOR_URL,
     RESULTADOS_CDN_BASE,
 )
+from mcp_brasil.exceptions import HttpClientError
 
 
 class TestAnosEleitorais:
@@ -494,6 +497,49 @@ class TestResultadoSimplificado:
         respx.get(url).mock(return_value=httpx.Response(404))
         result = await client.resultado_simplificado(2022, "presidente", "xx", 1)
         assert result is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_raises_on_source_failure(self) -> None:
+        """Issue #62: 5xx/timeout do CDN é erro, não "resultado não encontrado"."""
+        url = f"{RESULTADOS_CDN_BASE}/ele2022/544/dados-simplificados/sp/sp-c0001-e000544-r.json"
+        respx.get(url).mock(return_value=httpx.Response(503))
+        with (
+            patch("mcp_brasil._shared.http_client.asyncio.sleep"),
+            pytest.raises(HttpClientError, match="CDN de resultados do TSE"),
+        ):
+            await client.resultado_simplificado(2022, "presidente", "sp", 1)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_raises_on_403(self) -> None:
+        url = f"{RESULTADOS_CDN_BASE}/ele2022/544/dados-simplificados/sp/sp-c0001-e000544-r.json"
+        respx.get(url).mock(return_value=httpx.Response(403, text="<html>blocked</html>"))
+        with pytest.raises(HttpClientError) as exc:
+            await client.resultado_simplificado(2022, "presidente", "sp", 1)
+        assert exc.value.status_code == 403
+
+
+class TestListarMunicipiosEleitoraisFalha:
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_connection_error_raises(self) -> None:
+        respx.get(url__regex=r".*/config/mun-e000619-cm\.json").mock(
+            side_effect=httpx.ConnectError("boom")
+        )
+        with (
+            patch("mcp_brasil._shared.http_client.asyncio.sleep"),
+            pytest.raises(HttpClientError, match="indisponível"),
+        ):
+            await client.listar_municipios_eleitorais(2024, "SP")
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_404_returns_empty(self) -> None:
+        respx.get(url__regex=r".*/config/mun-e000619-cm\.json").mock(
+            return_value=httpx.Response(404)
+        )
+        assert await client.listar_municipios_eleitorais(2024, "SP") == []
 
     @pytest.mark.asyncio
     @respx.mock
