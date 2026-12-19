@@ -15,6 +15,7 @@ from mcp_brasil.data.inpe.schemas import (
     FocoQueimada,
     Satelite,
 )
+from mcp_brasil.exceptions import HttpClientError
 
 CLIENT_MODULE = "mcp_brasil.data.inpe.client"
 
@@ -131,6 +132,30 @@ class TestBuscarFocosQueimadas:
             result = await tools.buscar_focos_queimadas(ctx)
         assert "—" in result
 
+    @pytest.mark.asyncio
+    async def test_http_error_reports_temporary_unavailability(self) -> None:
+        ctx = _mock_ctx()
+        with patch(
+            f"{CLIENT_MODULE}.buscar_focos",
+            new_callable=AsyncMock,
+            side_effect=HttpClientError("503 Service Unavailable"),
+        ):
+            result = await tools.buscar_focos_queimadas(ctx)
+        assert "temporariamente indisponível" in result
+        assert "descontinuados" not in result
+
+    @pytest.mark.asyncio
+    async def test_validation_error_returns_friendly_message(self) -> None:
+        ctx = _mock_ctx()
+        with patch(
+            f"{CLIENT_MODULE}.buscar_focos",
+            new_callable=AsyncMock,
+            side_effect=ValueError("Estado inválido: 'XX'"),
+        ):
+            result = await tools.buscar_focos_queimadas(ctx, estado="XX")
+        assert "Erro de validação" in result
+        assert "Estado inválido" in result
+
 
 # ---------------------------------------------------------------------------
 # consultar_desmatamento
@@ -170,6 +195,26 @@ class TestConsultarDesmatamento:
         assert "2 registros" in result
 
     @pytest.mark.asyncio
+    async def test_empty_municipio_renders_dash(self) -> None:
+        mock_data = [
+            DadosProdes(
+                ano=2024,
+                bioma="Amazônia",
+                area_km2=12.5,
+                estado="PA",
+                municipio="",
+            )
+        ]
+        ctx = _mock_ctx()
+        with patch(
+            f"{CLIENT_MODULE}.buscar_dados_prodes",
+            new_callable=AsyncMock,
+            return_value=mock_data,
+        ):
+            result = await tools.consultar_desmatamento(ctx, bioma="amazonia", ano=2024)
+        assert "| 2024 | Amazônia | PA | — | 12,50 |" in result
+
+    @pytest.mark.asyncio
     async def test_empty_results(self) -> None:
         ctx = _mock_ctx()
         with patch(
@@ -188,6 +233,17 @@ class TestConsultarDesmatamento:
         ) as mock_client:
             await tools.consultar_desmatamento(ctx, bioma="amazonia")
         mock_client.assert_called_once_with(bioma="Amazônia", estado=None, ano=None)
+
+    @pytest.mark.asyncio
+    async def test_validation_error_returns_friendly_message(self) -> None:
+        ctx = _mock_ctx()
+        with patch(
+            f"{CLIENT_MODULE}.buscar_dados_prodes",
+            new_callable=AsyncMock,
+            side_effect=ValueError("Ano inválido: 1900"),
+        ):
+            result = await tools.consultar_desmatamento(ctx, ano=1900)
+        assert "Erro de validação" in result
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +289,17 @@ class TestAlertasDeter:
         assert "Nenhum alerta DETER" in result
 
     @pytest.mark.asyncio
+    async def test_non_deter_biome_explains_coverage(self) -> None:
+        ctx = _mock_ctx()
+        with patch(
+            f"{CLIENT_MODULE}.buscar_alertas_deter", new_callable=AsyncMock, return_value=[]
+        ):
+            result = await tools.alertas_deter(ctx, bioma="caatinga")
+        assert "Amazônia e Cerrado" in result
+        assert "Caatinga" in result
+        assert "consultar_desmatamento" in result
+
+    @pytest.mark.asyncio
     async def test_with_date_filters(self) -> None:
         mock_data = [
             AlertaDeter(
@@ -270,7 +337,7 @@ class TestDadosSatelite:
         mock_data = [
             Satelite(nome="AQUA_M-T", descricao="EOS/NASA"),
             Satelite(nome="TERRA_M-T", descricao="EOS/NASA"),
-            Satelite(nome="NPP-375", descricao="Suomi NPP/NASA"),
+            Satelite(nome="NOAA-20", descricao="VIIRS/NASA-NOAA"),
         ]
         ctx = _mock_ctx()
         with patch(
@@ -279,7 +346,7 @@ class TestDadosSatelite:
             result = await tools.dados_satelite(ctx)
         assert "AQUA_M-T" in result
         assert "TERRA_M-T" in result
-        assert "NPP-375" in result
+        assert "NOAA-20" in result
         assert "3 disponíveis" in result
 
     @pytest.mark.asyncio
