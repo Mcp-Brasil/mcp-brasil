@@ -1,0 +1,63 @@
+{
+ "amparoLegal": {
+  "codigo": 1,
+  "descricao": "pregão: modalidade de licitação obrigatória para aquisição de bens e serviços comuns",
+  "nome": "Lei 14.133/2021, Art. 28, I"
+ },
+ "anoCompra": 2026,
+ "dataAberturaProposta": "2026-12-01T08:00:00",
+ "dataAtualizacao": "2026-12-01T04:00:07",
+ "dataAtualizacaoGlobal": "2026-12-01T04:01:31",
+ "dataEncerramentoProposta": "2026-12-15T14:30:00",
+ "dataInclusao": "2026-12-01T04:00:07",
+ "dataPublicacaoPncp": "2026-12-01T04:00:07",
+ "emendaParlamentar": null,
+ "existeResultado": false,
+ "fontesOrcamentarias": [
+  {
+   "codigo": 4,
+   "nome": "Federal",
+   "descricao": "Recurso orçamentário federal disponível e devidamente vinculado à despesa que será realizada.",
+   "dataInclusao": "2026-12-01T04:00:09"
+  }
+ ],
+ "informacaoComplementar": "Edital disponível nos sites: www.gov.br/pncp, www.gov.br/compras e www.stm.jus.br.",
+ "justificativaPresencial": null,
+ "linkProcessoEletronico": "https://sei.stm.jus.br/",
+ "linkSistemaOrigem": "https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=06000105002662026",
+ "modalidadeId": 6,
+ "modalidadeNome": "Pregão - Eletrônico",
+ "modoDisputaId": 3,
+ "modoDisputaNome": "Aberto-Fechado",
+ "numeroCompra": "266",
+ "numeroControlePNCP": "00497560000101-1-000332/2026",
+ "objetoCompra": "Aquisição de equipamentos de áudio e vídeo.",
+ "orcamentoSigilosoCodigo": 1,
+ "orcamentoSigilosoDescricao": "Compra sem sigilo",
+ "orgaoEntidade": {
+  "cnpj": "00497560000101",
+  "esferaId": "F",
+  "poderId": "J",
+  "razaoSocial": "SUPERIOR TRIBUNAL MILITAR"
+ },
+ "orgaoSubRogado": null,
+ "processo": "003217/26-00.204",
+ "sequencialCompra": 332,
+ "situacaoCompraId": 1,
+ "situacaoCompraNome": "Divulgada no PNCP",
+ "srp": false,
+ "tipoInstrumentoConvocatorioCodigo": 1,
+ "tipoInstrumentoConvocatorioNome": "Edital",
+ "unidadeOrgao": {
+  "codigoIbge": "5300108",
+  "codigoUnidade": "060001",
+  "municipioNome": "Brasília",
+  "nomeUnidade": "STM _ SUPERIOR TRIBUNAL MILITAR/DF",
+  "ufNome": "Distrito Federal",
+  "ufSigla": "DF"
+ },
+ "unidadeSubRogada": null,
+ "usuarioNome": "Compras.gov.br",
+ "valorTotalEstimado": 364536.08,
+ "valorTotalHomologado": null
+}

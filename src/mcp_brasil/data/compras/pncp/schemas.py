@@ -33,6 +33,9 @@ class ContratacaoResultado(BaseModel):
 
     total: int = 0
     contratacoes: list[Contratacao] = []
+    # Com filtro local por texto: registros da página examinados e total do período.
+    examinados: int | None = None
+    total_fonte: int | None = None
 
 
 class Contrato(BaseModel):
@@ -57,6 +60,9 @@ class ContratoResultado(BaseModel):
 
     total: int = 0
     contratos: list[Contrato] = []
+    # Com filtro local por texto: registros da página examinados e total do período.
+    examinados: int | None = None
+    total_fonte: int | None = None
 
 
 class AtaRegistroPreco(BaseModel):
@@ -79,25 +85,9 @@ class AtaResultado(BaseModel):
 
     total: int = 0
     atas: list[AtaRegistroPreco] = []
-
-
-class Fornecedor(BaseModel):
-    """Fornecedor de contratações públicas."""
-
-    cnpj: str | None = None
-    razao_social: str | None = None
-    nome_fantasia: str | None = None
-    municipio: str | None = None
-    uf: str | None = None
-    porte: str | None = None
-    data_abertura: str | None = None
-
-
-class FornecedorResultado(BaseModel):
-    """Resultado paginado de busca de fornecedores."""
-
-    total: int = 0
-    fornecedores: list[Fornecedor] = []
+    # Com filtro local por texto: registros da página examinados e total do período.
+    examinados: int | None = None
+    total_fonte: int | None = None
 
 
 class OrgaoContratante(BaseModel):

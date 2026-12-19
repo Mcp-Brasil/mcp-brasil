@@ -1,18 +1,34 @@
 """Tests for the PNCP HTTP client."""
 
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
 import httpx
 import pytest
 import respx
 
 from mcp_brasil.data.compras.pncp import client
 from mcp_brasil.data.compras.pncp.constants import (
+    ATAS_ATUALIZACAO_URL,
     ATAS_URL,
+    CONTRATACAO_DETALHE_URL,
     CONTRATACOES_URL,
     CONTRATOS_URL,
-    FORNECEDORES_URL,
     ORGAOS_URL,
     PCA_CONSULTA_URL,
+    PCA_URL,
 )
+from mcp_brasil.exceptions import HttpClientError
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _fixture(nome: str) -> Any:
+    return json.loads((FIXTURES / nome).read_text(encoding="utf-8"))
+
 
 # Common test dates (YYYYMMDD)
 DATE_INI = "20240101"
@@ -399,88 +415,6 @@ class TestBuscarAtas:
 
 
 # ---------------------------------------------------------------------------
-# consultar_fornecedor
-# ---------------------------------------------------------------------------
-
-
-class TestConsultarFornecedor:
-    @pytest.mark.asyncio
-    @respx.mock
-    async def test_returns_parsed_fornecedor(self) -> None:
-        respx.get(FORNECEDORES_URL).mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "totalRegistros": 1,
-                    "data": [
-                        {
-                            "cnpj": "12345678000199",
-                            "razaoSocial": "Empresa Teste LTDA",
-                            "nomeFantasia": "Teste Corp",
-                            "municipio": {"nome": "São Paulo"},
-                            "uf": {"sigla": "SP"},
-                            "porte": "Médio",
-                            "dataAbertura": "2010-05-20",
-                        }
-                    ],
-                },
-            )
-        )
-        result = await client.consultar_fornecedor(cnpj="12345678000199")
-        assert result.total == 1
-        assert len(result.fornecedores) == 1
-        f = result.fornecedores[0]
-        assert f.cnpj == "12345678000199"
-        assert f.razao_social == "Empresa Teste LTDA"
-        assert f.nome_fantasia == "Teste Corp"
-        assert f.municipio == "São Paulo"
-        assert f.uf == "SP"
-        assert f.porte == "Médio"
-        assert f.data_abertura == "2010-05-20"
-
-    @pytest.mark.asyncio
-    @respx.mock
-    async def test_empty_response(self) -> None:
-        respx.get(FORNECEDORES_URL).mock(
-            return_value=httpx.Response(
-                200,
-                json={"totalRegistros": 0, "data": []},
-            )
-        )
-        result = await client.consultar_fornecedor(cnpj="00000000000000")
-        assert result.total == 0
-        assert result.fornecedores == []
-
-    @pytest.mark.asyncio
-    @respx.mock
-    async def test_fornecedor_fields_fallback(self) -> None:
-        respx.get(FORNECEDORES_URL).mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "count": 1,
-                    "resultado": [
-                        {
-                            "cpfCnpj": "99988877000166",
-                            "nomeRazaoSocial": "Fornecedor Alt",
-                            "municipioNome": "Rio de Janeiro",
-                            "ufSigla": "RJ",
-                            "porteEmpresa": "Grande",
-                        }
-                    ],
-                },
-            )
-        )
-        result = await client.consultar_fornecedor(cnpj="99988877000166")
-        f = result.fornecedores[0]
-        assert f.cnpj == "99988877000166"
-        assert f.razao_social == "Fornecedor Alt"
-        assert f.municipio == "Rio de Janeiro"
-        assert f.uf == "RJ"
-        assert f.porte == "Grande"
-
-
-# ---------------------------------------------------------------------------
 # consultar_orgao
 # ---------------------------------------------------------------------------
 
@@ -572,3 +506,187 @@ class TestBuscarPca:
         assert route.called
         assert route.calls.last.request.url.path == "/api/consulta/v1/pca/"
         assert result.total == 0
+
+
+# ---------------------------------------------------------------------------
+# Issue #23 — formato atual da API e falhas da fonte (fixtures reais, dez/2026)
+# ---------------------------------------------------------------------------
+
+
+class TestFormatoAtualApi:
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_contrato_fornecedor_achatado(self) -> None:
+        """A API devolve niFornecedor/nomeRazaoSocialFornecedor, sem objeto 'fornecedor'."""
+        respx.get(CONTRATOS_URL).mock(
+            return_value=httpx.Response(200, json=_fixture("contratos_20261201.json"))
+        )
+        result = await client.buscar_contratos("20261201", "20261202")
+        assert result.total == 19026
+        c = result.contratos[0]
+        assert c.fornecedor_nome == "FULLTECH EQUIPAMENTOS LTDA"
+        assert c.fornecedor_cnpj == "19554960000121"
+        assert c.orgao_nome == "BALNEARIO CAMBORIU CAMARA DE VEREADORES"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_texto_filtra_por_fornecedor_achatado(self) -> None:
+        respx.get(CONTRATOS_URL).mock(
+            return_value=httpx.Response(200, json=_fixture("contratos_20261201.json"))
+        )
+        result = await client.buscar_contratos("20261201", "20261202", texto="fulltech")
+        assert [c.fornecedor_nome for c in result.contratos] == ["FULLTECH EQUIPAMENTOS LTDA"]
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_ata_orgao_achatado_e_situacao(self) -> None:
+        """Atas trazem cnpjOrgao/nomeOrgao e o booleano 'cancelado'."""
+        respx.get(ATAS_URL).mock(
+            return_value=httpx.Response(200, json=_fixture("atas_atualizacao_20261201.json"))
+        )
+        result = await client.buscar_atas("20261201", "20261202")
+        a = result.atas[0]
+        assert a.orgao_nome == "CONSORCIO PUBLICO DA REGIAO POLINORTE - CIM POLINORTE"
+        assert a.orgao_cnpj == "02618132000107"
+        assert a.numero_ata == "000058"
+        assert a.situacao == "Ativa"
+        assert a.fornecedor_nome is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_atas_atualizadas_usa_mesmo_parser(self) -> None:
+        respx.get(ATAS_ATUALIZACAO_URL).mock(
+            return_value=httpx.Response(200, json=_fixture("atas_atualizacao_20261201.json"))
+        )
+        result = await client.buscar_atas_atualizadas("20261201", "20261202")
+        assert result.total == 8738
+        assert result.atas[1].orgao_nome == "MUNICIPIO DE JAGUARUANA"
+        assert result.atas[1].situacao == "Ativa"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_detalhe_usa_api_de_consulta(self) -> None:
+        """A rota em /api/pncp/v1 devolve 301; o detalhe vem de /api/consulta/v1."""
+        url = f"{CONTRATACAO_DETALHE_URL}/00497560000101/compras/2026/332"
+        assert "/api/consulta/v1/" in url
+        respx.get(url).mock(
+            return_value=httpx.Response(
+                200, json=_fixture("contratacao_00497560000101_2026_332.json")
+            )
+        )
+        c = await client.consultar_contratacao_detalhe("00497560000101", 2026, 332)
+        assert c is not None
+        assert c.objeto == "Aquisição de equipamentos de áudio e vídeo."
+        assert c.numero_controle_pncp == "00497560000101-1-000332/2026"
+        assert c.municipio == "Brasília"
+        assert c.uf == "DF"
+        assert c.esfera == "Federal"
+        assert c.link_pncp == "https://pncp.gov.br/app/editais/00497560000101/2026/332"
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_detalhe_404_vira_none(self) -> None:
+        url = f"{CONTRATACAO_DETALHE_URL}/00497560000101/compras/2026/999999"
+        respx.get(url).mock(
+            return_value=httpx.Response(
+                404, json={"message": "A contratação informada não está cadastrada."}
+            )
+        )
+        assert await client.consultar_contratacao_detalhe("00497560000101", 2026, 999999) is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_orgao_real_sem_local(self) -> None:
+        cnpj = "00394460000141"
+        respx.get(f"{ORGAOS_URL}/{cnpj}").mock(
+            return_value=httpx.Response(200, json=_fixture("orgao_00394460000141.json"))
+        )
+        result = await client.consultar_orgao(cnpj)
+        o = result.orgaos[0]
+        assert o.razao_social == "MINISTERIO DA FAZENDA"
+        assert o.esfera == "Federal"
+        assert o.poder == "Executivo"
+        assert o.uf is None
+
+
+class TestFalhaDaFonte:
+    @pytest.fixture(autouse=True)
+    def _sem_backoff(self) -> Iterator[None]:
+        with patch("mcp_brasil._shared.http_client.asyncio.sleep", new_callable=AsyncMock):
+            yield
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_204_vira_lista_vazia(self) -> None:
+        """O PNCP responde 204 sem corpo quando não há registros."""
+        respx.get(CONTRATOS_URL).mock(return_value=httpx.Response(204))
+        result = await client.buscar_contratos("20261201", "20261202")
+        assert result.total == 0
+        assert result.contratos == []
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_5xx_vira_erro_claro(self) -> None:
+        respx.get(CONTRATOS_URL).mock(return_value=httpx.Response(503))
+        with pytest.raises(HttpClientError, match="falha da fonte") as exc:
+            await client.buscar_contratos("20261201", "20261202")
+        assert "PNCP (/api/consulta/v1/contratos)" in str(exc.value)
+        assert exc.value.status_code == 503
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_conexao_resetada_vira_erro_com_mensagem(self) -> None:
+        respx.get(CONTRATOS_URL).mock(side_effect=httpx.ConnectError(""))
+        with pytest.raises(HttpClientError, match=r"PNCP .* indisponível: .+"):
+            await client.buscar_contratos("20261201", "20261202")
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_pca_atualizacao_500_sem_retry(self) -> None:
+        """/pca/atualizacao demora ~50 s para dar 500; não repetir a chamada."""
+        rota = respx.get(f"{PCA_URL}/atualizacao").mock(return_value=httpx.Response(500))
+        with pytest.raises(HttpClientError, match="falha da fonte"):
+            await client.buscar_pca_atualizacao("20261201", "20261202")
+        assert rota.call_count == 1
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_orgao_404_e_400_viram_vazio(self) -> None:
+        respx.get(f"{ORGAOS_URL}/11222333000181").mock(
+            return_value=httpx.Response(404, json={"message": "Ente não cadastrado."})
+        )
+        respx.get(f"{ORGAOS_URL}/00000000000000").mock(
+            return_value=httpx.Response(400, json={"erros": [{"mensagem": "CNPJ inválido"}]})
+        )
+        assert (await client.consultar_orgao("11222333000181")).orgaos == []
+        assert (await client.consultar_orgao("00000000000000")).orgaos == []
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_orgao_5xx_nao_vira_vazio(self) -> None:
+        respx.get(f"{ORGAOS_URL}/00394460000141").mock(return_value=httpx.Response(502))
+        with pytest.raises(HttpClientError, match="falha da fonte"):
+            await client.consultar_orgao("00394460000141")
+
+
+class TestFiltroTextoLocal:
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_texto_pede_pagina_maior_e_informa_examinados(self) -> None:
+        rota = respx.get(CONTRATOS_URL).mock(
+            return_value=httpx.Response(200, json=_fixture("contratos_20261201.json"))
+        )
+        result = await client.buscar_contratos("20261201", "20261202", texto="inexistente")
+        assert rota.calls.last.request.url.params["tamanhoPagina"] == "50"
+        assert result.contratos == []
+        assert result.examinados == 2
+        assert result.total_fonte == 19026
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_sem_texto_mantem_pagina_padrao(self) -> None:
+        rota = respx.get(CONTRATOS_URL).mock(
+            return_value=httpx.Response(200, json=_fixture("contratos_20261201.json"))
+        )
+        await client.buscar_contratos("20261201", "20261202")
+        assert rota.calls.last.request.url.params["tamanhoPagina"] == "10"

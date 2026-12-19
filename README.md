@@ -259,7 +259,7 @@ Contagens conferidas contra o código em dez/2026. Legenda:
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `compras` | PNCP + ComprasNet/SIASG — licitações, contratos, pregões, CATMAT | 29 |
+| `compras` | PNCP + ComprasNet/SIASG — licitações, contratos, pregões, CATMAT | 28 |
 | `transferegov` | TransfereGov — emendas parlamentares PIX | 5 |
 
 ### Mercado Financeiro e Notícias

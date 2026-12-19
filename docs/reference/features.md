@@ -518,7 +518,7 @@ Departamento Nacional de Auditoria do SUS — atividades de auditoria, relatorio
 
 ## Compras Publicas
 
-### `compras/pncp` — PNCP (14 tools)
+### `compras/pncp` — PNCP (13 tools)
 
 Portal Nacional de Contratacoes Publicas (Lei 14.133/2021).
 
@@ -527,7 +527,6 @@ Portal Nacional de Contratacoes Publicas (Lei 14.133/2021).
 | `compras_pncp_buscar_contratacoes` | Contratacoes por texto, CNPJ, data |
 | `compras_pncp_buscar_contratos` | Contratos por texto, CNPJ do fornecedor |
 | `compras_pncp_buscar_atas` | Atas de registro de preco |
-| `compras_pncp_consultar_fornecedor` | Dados do fornecedor por CNPJ |
 | `compras_pncp_consultar_orgao` | Orgaos contratantes |
 | `compras_pncp_buscar_contratacoes_abertas` | Licitacoes com prazo de proposta aberto |
 | `compras_pncp_buscar_contratacoes_atualizadas` | Contratacoes atualizadas por periodo |
@@ -538,6 +537,9 @@ Portal Nacional de Contratacoes Publicas (Lei 14.133/2021).
 | `compras_pncp_buscar_pca_atualizacao` | PCAs atualizados por periodo |
 | `compras_pncp_buscar_pca_usuario` | Itens de PCA por usuario responsavel |
 | `compras_pncp_buscar_instrumentos_cobranca` | Instrumentos de cobranca (notas fiscais) |
+
+A API de consulta do PNCP nao tem endpoint de fornecedores; para o cadastro de um
+fornecedor use `compras_dadosabertos_consultar_fornecedor`.
 
 **Chave:** Nenhuma
 
