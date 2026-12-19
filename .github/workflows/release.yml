@@ -57,7 +57,7 @@ jobs:
 
       - name: Smoke test
         run: |
-          uv run --with ./dist/*.whl --no-project -- python -c "import mcp_brasil; print(mcp_brasil.__version__)"
+          uv run --python 3.13 --with ./dist/*.whl --no-project -- python -c "import mcp_brasil, mcp_brasil.data.b3.server; print(mcp_brasil.__version__)"
 
       - name: Publish to PyPI
         run: uv publish --trusted-publishing always
