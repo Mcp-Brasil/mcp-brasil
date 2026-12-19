@@ -23,7 +23,12 @@ def info_api() -> str:
         "nome": "APIs de Jurisprudência — STF, STJ e TST",
         "tribunais": ["STF", "STJ", "TST"],
         "autenticacao": "Não requer autenticação",
-        "formato": "REST (JSON) — APIs não oficiais (reverse-engineered)",
+        "formato": "REST (JSON) — backends dos portais de pesquisa (APIs não oficiais)",
+        "disponibilidade": {
+            "STF": "acórdãos, súmulas, repercussão geral e informativos",
+            "TST": "acórdãos",
+            "STJ": "indisponível: o SCON bloqueia clientes automatizados (Cloudflare)",
+        },
         "tipos_busca": [
             "Acórdãos (decisões colegiadas)",
             "Súmulas (enunciados vinculantes e não vinculantes)",
@@ -32,7 +37,7 @@ def info_api() -> str:
         ],
         "observacao": (
             "As APIs são baseadas nos sistemas de pesquisa dos tribunais. "
-            "Resultados podem variar conforme disponibilidade dos serviços."
+            "Falha da fonte aparece como erro da tool, nunca como lista vazia."
         ),
     }
     return json.dumps(data, ensure_ascii=False)

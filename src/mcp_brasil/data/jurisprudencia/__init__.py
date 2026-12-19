@@ -4,7 +4,10 @@ from mcp_brasil._shared.feature import FeatureMeta
 
 FEATURE_META = FeatureMeta(
     name="jurisprudencia",
-    description="Jurisprudência: busca de acórdãos, súmulas e decisões no STF, STJ e TST",
+    description=(
+        "Jurisprudência: acórdãos, súmulas, repercussão geral e informativos do STF "
+        "e acórdãos do TST"
+    ),
     version="0.1.0",
     api_base="https://jurisprudencia.stf.jus.br",
     requires_auth=False,
