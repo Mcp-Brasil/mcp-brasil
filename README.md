@@ -4,70 +4,41 @@
 
 # mcp-brasil
 
-**MCP Server para 69 fontes de dados públicas brasileiras**
-
-
-[![License: MIT (code)](https://img.shields.io/badge/code-MIT-yellow.svg)](LICENSE) [![Sources: see SOURCES.md](https://img.shields.io/badge/data-see%20SOURCES.md-blue)](SOURCES.md) [![AUP](https://img.shields.io/badge/use-ACCEPTABLE__USE.md-orange)](ACCEPTABLE_USE.md)
-
-521 tools · 126 resources · 97 prompts · 69 features · 15 áreas temáticas
-
-Conecte AI agents (Claude, GPT, Copilot, etc.) a dados governamentais do Brasil — economia, legislação, transparência, judiciário, eleições, meio ambiente, saúde, educação, segurança pública, fiscal subnacional, aviação e mais.
-
-**65 APIs não requerem chave** · 4 usam chaves gratuitas (cadastro em 1 min)
-
-[Quick Start](#quick-start) · [Fontes de dados](#fontes-de-dados) · [Documentação](#documentação) · [Desenvolvimento](#desenvolvimento)
+Servidor MCP para dados públicos brasileiros
 
 </div>
 
----
+O mcp-brasil liga agentes de IA (Claude, GPT, Copilot e outros clientes MCP) a APIs e bases do governo brasileiro: economia, legislativo, transparência, judiciário, eleições, meio ambiente, saúde, educação, segurança pública, compras públicas, fiscal de estados e municípios, aviação e energia.
 
-> ⚠️ **Projeto independente.** `mcp-brasil` **NÃO** é serviço oficial do governo brasileiro nem de qualquer das instituições cujos dados ele torna acessíveis. A licença MIT cobre apenas o **código** — cada fonte de dado tem sua própria licença ([SOURCES.md](SOURCES.md)) e o uso do servidor está sujeito à [Política de Uso Aceitável](ACCEPTABLE_USE.md). Antes de uso comercial, jornalístico ou decisório, **leia ambos**.
+São 69 features ligadas, com 524 tools, 126 resources e 97 prompts, mais 5 meta-tools no servidor raiz. Quatro features exigem chave de API (todas gratuitas) e 15 são datasets locais que só carregam quando ativados. As contagens saem do código com `scripts/contagens.py`.
 
----
+> **Projeto independente.** O mcp-brasil não é serviço oficial do governo brasileiro nem de nenhuma das instituições cujos dados acessa. A licença MIT cobre só o código. Cada fonte de dados tem a sua licença, listada em [SOURCES.md](SOURCES.md), e o uso do servidor segue a [Política de Uso Aceitável](ACCEPTABLE_USE.md). Leia os dois antes de uso comercial, jornalístico ou para tomar decisões.
 
-## Features
+## O que o servidor faz
 
-- **521 tools** em 69 features cobrindo 15 áreas — economia, legislativo, transparência, judiciário, eleitoral, ambiental, saúde, educação, segurança pública, compras públicas, fiscal subnacional, aviação, energia e mais
-- **Datasets grandes com cache local** — SIAPA (~813k imóveis), TSE 2014-2024 (candidatos, bens, votação, redes sociais, FEFC), ANP preços de combustíveis, INEP Censo Escolar e ENEM, ISP-RJ segurança pública, ANAC aeronaves e voos regulares — SQL via DuckDB embedded, opt-in via env
-- **Cross-referencing** com `planejar_consulta` — cria planos de execução combinando múltiplas APIs (ex: gastos de um deputado + votações + proposições)
-- **Execução em lote** com `executar_lote` — dispara consultas em paralelo numa única chamada
-- **Smart discovery** — BM25 search transform filtra 521 tools para só mostrar as relevantes ao contexto
-- **Auto-registry** — adicionar uma feature é criar uma pasta; zero configuração manual
-- **Async everywhere** — httpx async + Pydantic v2 + rate limiting com backoff
+- Expõe 524 tools em 69 features. A lista completa está em [Fontes de dados](#fontes-de-dados).
+- Baixa datasets grandes para um DuckDB local e responde com SQL: SIAPA (cerca de 813 mil imóveis da União), TSE de 2014 a 2024 (candidatos, bens, votação, redes sociais, FEFC), preços de combustíveis da ANP, Censo Escolar e ENEM do INEP, segurança pública do ISP-RJ, aeronaves e voos regulares da ANAC. Cada dataset só é ativado se estiver em `MCP_BRASIL_DATASETS`.
+- `planejar_consulta` monta um plano que combina várias APIs, por exemplo gastos de um deputado com as votações e proposições dele. Ela e `recomendar_tools` usam a API da Anthropic e precisam do extra `mcp-brasil[llm]` e de `ANTHROPIC_API_KEY`.
+- `executar_lote` roda várias consultas em paralelo numa chamada só.
+- Por padrão, a busca BM25 mostra ao cliente só as tools relevantes para a pergunta, em vez das 524.
 
-## Quick Start
+## Instalação
 
-### Instalar
-
-Requer **Python 3.11 ou mais novo**.
+Requer Python 3.11 ou mais novo.
 
 ```bash
 pip install mcp-brasil
 ```
 
+ou
+
 ```bash
 uv add mcp-brasil
 ```
 
-### Google Antigravity
+Os exemplos abaixo usam o `uvx`, que baixa e roda o pacote sem instalação prévia. A partir da 0.15.0 também dá para iniciar o servidor stdio com `uvx mcp-brasil`.
 
-Adicione o bloco abaixo ao seu `mcp_config.json` — acessível em **MCP Servers → Manage MCP Servers → View raw config**, ou editando direto `~/.gemini/config/mcp_config.json` (global) / `.agents/mcp_config.json` (workspace):
-
-```json
-{
-  "mcpServers": {
-    "mcp-brasil": {
-      "command": "uvx",
-      "args": ["--from", "mcp-brasil", "python", "-m", "mcp_brasil.server"],
-      "env": {
-        "TRANSPARENCIA_API_KEY": "sua-chave-aqui",
-        "DATAJUD_API_KEY": "sua-chave-aqui",
-        "META_ACCESS_TOKEN": "seu-token-aqui"
-      }
-    }
-  }
-}
-```
+As chaves no bloco `env` são opcionais. Sem elas, as features que dependem de chave não são carregadas e as outras 65 funcionam normalmente. Veja [Chaves de API](#chaves-de-api).
 
 ### Claude Desktop
 
@@ -89,9 +60,15 @@ Adicione ao `claude_desktop_config.json`:
 }
 ```
 
-> As chaves são opcionais — sem elas, as 65 APIs restantes funcionam normalmente.
+### Claude Code
 
-### VS Code / Cursor
+```bash
+claude mcp add mcp-brasil -- uvx --from mcp-brasil python -m mcp_brasil.server
+```
+
+Para passar chaves, use `-e`, por exemplo `claude mcp add mcp-brasil -e TRANSPARENCIA_API_KEY=sua-chave -- uvx --from mcp-brasil python -m mcp_brasil.server`.
+
+### VS Code
 
 Crie `.vscode/mcp.json` na raiz do projeto:
 
@@ -111,359 +88,373 @@ Crie `.vscode/mcp.json` na raiz do projeto:
 }
 ```
 
-### Claude Code
+### Cursor
 
-```bash
-claude mcp add mcp-brasil -- uvx --from mcp-brasil python -m mcp_brasil.server
-```
+Crie `.cursor/mcp.json` na raiz do projeto (ou `~/.cursor/mcp.json` para todos os projetos) com o mesmo bloco do Claude Desktop, usando a chave `mcpServers`.
+
+### Google Antigravity
+
+Adicione o bloco do Claude Desktop ao `mcp_config.json`. O arquivo abre em **MCP Servers > Manage MCP Servers > View raw config**, ou pode ser editado direto em `~/.gemini/config/mcp_config.json` (global) ou `.agents/mcp_config.json` (workspace).
+
+### Claude.ai (web)
+
+Veja o guia [mcp-brasil no Claude.ai Web](docs/guide/claude-ai.md).
 
 ### HTTP (outros clientes)
 
 ```bash
-fastmcp run mcp_brasil.server:mcp --transport http --port 8000
-# Server disponível em http://localhost:8000/mcp
+python -c "from mcp_brasil.server import mcp; mcp.run(transport='http', port=8000)"
 ```
 
-## Exemplos
+O servidor fica em `http://localhost:8000/mcp`. Num clone do repositório, `make serve` faz o mesmo.
 
-Conecte o server e faça perguntas em linguagem natural:
+## Exemplos de perguntas
 
-> **Legislativo:** "Quais projetos de lei sobre inteligência artificial tramitaram na Câmara em 2024? Quem foram os autores?"
+Com o servidor conectado, pergunte em linguagem natural:
 
-> **Econômico:** "Qual a tendência da taxa Selic nos últimos 12 meses? Compare com a inflação (IPCA) no mesmo período."
-
-> **Transparência:** "Quais os 10 maiores contratos do governo federal em 2024? Quem são os fornecedores?"
-
-> **Cross-reference:** "Compare os gastos per capita com saúde em São Paulo e Minas Gerais cruzando dados do TCE-SP e IBGE."
-
-> **Judiciário:** "Busque processos sobre licitação irregular no TCU. Quais foram as penalidades aplicadas?"
-
-> **Eleitoral:** "Quais os maiores doadores da campanha do candidato X? Qual o total arrecadado?"
+- Legislativo: "Quais projetos de lei sobre inteligência artificial tramitaram na Câmara em 2024? Quem foram os autores?"
+- Economia: "Qual a tendência da Selic nos últimos 12 meses? Compare com o IPCA no mesmo período."
+- Transparência: "Quais os 10 maiores contratos do governo federal em 2024? Quem são os fornecedores?"
+- Várias fontes: "Compare os gastos per capita com saúde em São Paulo e Minas Gerais cruzando dados do TCE-SP e do IBGE."
+- Judiciário: "Busque processos sobre licitação irregular no TCU. Quais foram as penalidades aplicadas?"
+- Eleitoral: "Quais os maiores doadores da campanha do candidato X? Qual o total arrecadado?"
 
 ## Fontes de dados
 
-Contagens conferidas contra o código em dez/2026. Legenda:
+Contagens conferidas contra o código em dezembro de 2026. Duas marcações aparecem na tabela:
 
-- ⛔ **desligada**: a fonte saiu do ar e a feature está com `enabled=False`. As tools não são registradas e não entram nas contagens acima.
-- ⚠️ **instável**: a feature está ligada, mas a fonte responde mal ou só em parte. Veja a issue indicada.
+- **Desligada**: a fonte saiu do ar e a feature está com `enabled=False`. As tools não são registradas e ficam fora das contagens acima.
+- **Instável**: a feature está ligada, mas a fonte responde mal ou só em parte. A issue indicada tem os detalhes.
 
-### Economia e Finanças
-
-| Feature | Fonte | Tools |
-|---------|-------|:-----:|
-| `bacen` | Banco Central — Selic, IPCA, câmbio, PIB e +190 séries temporais (SGS) | 9 |
-| `bcb_olinda` | Banco Central — PTAX (câmbio oficial), Expectativas Focus, taxas de juros bancárias | 8 |
-| `bndes` | BNDES — operações de financiamento, desembolsos, instituições credenciadas | 4 |
-| `ipeadata` | IPEADATA/Ipea — séries macro, regionais e sociais históricas (OData) | 5 |
-
-### Geografia e Estatística
+### Economia e finanças
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `ibge` | IBGE — estados, municípios, nomes, agregados estatísticos | 9 |
+| `bacen` | Banco Central: Selic, IPCA, câmbio, PIB e mais de 190 séries temporais (SGS) | 9 |
+| `bcb_olinda` | Banco Central: PTAX (câmbio oficial), expectativas Focus, taxas de juros bancárias | 8 |
+| `bndes` | BNDES: operações de financiamento, desembolsos, instituições credenciadas | 4 |
+| `ipeadata` | IPEADATA/Ipea: séries históricas macroeconômicas, regionais e sociais (OData) | 5 |
 
-### Legislativo e Executivo
-
-| Feature | Fonte | Tools |
-|---------|-------|:-----:|
-| `camara` | Câmara dos Deputados — deputados, proposições, votações, despesas | 11 |
-| `senado` | Senado Federal — senadores, matérias, votações, comissões | 26 |
-| `governadores` | Governadores de todos os estados em exercício (nome, partido, mandato) | 4 |
-
-### Transparência e Fiscalização
+### Geografia e estatística
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `transparencia` | Portal da Transparência — contratos, despesas, servidores, sanções, imóveis funcionais, renúncias fiscais, órgãos, COVID-19 | 54 |
-| `tcu` | Tribunal de Contas da União — acórdãos, inidôneos, débitos, pautas | 9 |
-| `tce_sp` | TCE-SP — despesas e receitas de 645 municípios paulistas | 3 |
-| `tce_rj` | TCE-RJ — licitações, contratos, obras, penalidades, concessões | 7 |
-| `tce_rs` | TCE-RS — educação, saúde, gestão fiscal (LRF) | 5 |
-| `tce_pe` | TCE-PE — licitações, contratos, despesas, fornecedores | 5 |
-| `tce_ce` | TCE-CE — licitações, contratos (com contratado), empenhos (SIM 2.0) | 4 |
-| `tce_es` | TCE-ES — licitações, contratos, obras públicas | 4 |
-| `tce_rn` | TCE-RN — jurisdicionados, licitações, contratos | 5 |
-| `tce_pi` | TCE-PI — prefeituras, despesas, receitas | 5 |
-| `tce_sc` | TCE-SC — municípios e unidades gestoras | 2 |
-| `tce_to` | TCE-TO — processos, pautas de sessões | 3 |
-| `tce_pa` | TCE-PA — Diário Oficial, sessões plenárias, jurisprudência (acórdãos, resoluções, portarias, prejulgados) e conteúdo informativo | 4 |
-| `spu_geo` | ⛔ **desligada** (GeoServer da SPU não aceita conexão) — SPU GeoPortal: terrenos de marinha, acrescidos, marginais, ilhas federais, praias, manguezais e localização de imóveis da União | 4 |
-| `spu_imoveis` | Imóveis da União (Raio-X APF / Gov360) — busca por órgão, UF, município, regime e agregações institucionais | 4 |
-| `siconfi` | SICONFI/Tesouro Nacional — RREO, RGF, DCA e MSC de municípios/estados (LRF, LC 101) | 7 |
-| `mj` | ⛔ **desligada** (`dados.mj.gov.br` não resolve mais) — MJSP (CKAN): SINESP, INFOPEN, PROCONs/Sindec, armas, sistema prisional | 4 |
+| `ibge` | IBGE: estados, municípios, nomes, agregados estatísticos | 9 |
+
+### Legislativo e executivo
+
+| Feature | Fonte | Tools |
+|---------|-------|:-----:|
+| `camara` | Câmara dos Deputados: deputados, proposições, votações, despesas | 11 |
+| `senado` | Senado Federal: senadores, matérias, votações, comissões | 26 |
+| `governadores` | Governadores em exercício de todos os estados (nome, partido, mandato) | 4 |
+
+### Transparência e fiscalização
+
+| Feature | Fonte | Tools |
+|---------|-------|:-----:|
+| `transparencia` | Portal da Transparência: contratos, despesas, servidores, sanções, imóveis funcionais, renúncias fiscais, órgãos, COVID-19 | 54 |
+| `tcu` | Tribunal de Contas da União: acórdãos, inidôneos, débitos, pautas | 9 |
+| `tce_sp` | TCE-SP: despesas e receitas de 645 municípios paulistas | 3 |
+| `tce_rj` | TCE-RJ: licitações, contratos, obras, penalidades, concessões | 7 |
+| `tce_rs` | TCE-RS: educação, saúde, gestão fiscal (LRF) | 5 |
+| `tce_pe` | TCE-PE: licitações, contratos, despesas, fornecedores | 5 |
+| `tce_ce` | TCE-CE: licitações, contratos (com contratado), empenhos (SIM 2.0) | 4 |
+| `tce_es` | TCE-ES: licitações, contratos, obras públicas | 4 |
+| `tce_rn` | TCE-RN: jurisdicionados, licitações, contratos | 5 |
+| `tce_pi` | TCE-PI: prefeituras, despesas, receitas | 5 |
+| `tce_sc` | TCE-SC: municípios e unidades gestoras | 2 |
+| `tce_to` | TCE-TO: processos, pautas de sessões | 3 |
+| `tce_pa` | TCE-PA: Diário Oficial, sessões plenárias, jurisprudência (acórdãos, resoluções, portarias, prejulgados) e conteúdo informativo | 4 |
+| `spu_geo` | **Desligada** (o GeoServer da SPU não aceita conexão). SPU GeoPortal: terrenos de marinha, acrescidos, marginais, ilhas federais, praias, manguezais e localização de imóveis da União | 4 |
+| `spu_imoveis` | Imóveis da União (Raio-X APF / Gov360): busca por órgão, UF, município, regime e agregações institucionais | 4 |
+| `siconfi` | SICONFI/Tesouro Nacional: RREO, RGF, DCA e MSC de municípios e estados (LRF, LC 101) | 7 |
+| `mj` | **Desligada** (`dados.mj.gov.br` não resolve mais). MJSP (CKAN): SINESP, INFOPEN, PROCONs/Sindec, armas, sistema prisional | 4 |
 
 ### Judiciário
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `datajud` | DataJud/CNJ — processos judiciais, movimentações | 12 |
-| `jurisprudencia` | STF e TST: acórdãos, súmulas, repercussão geral, informativos. STJ indisponível (a busca do SCON está atrás de desafio do Cloudflare, [#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)) | 5 |
+| `datajud` | DataJud/CNJ: processos judiciais, movimentações | 12 |
+| `jurisprudencia` | **Instável** ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26): os três tribunais estão atrás de WAF e as buscas voltam vazias). STF, STJ e TST: acórdãos, súmulas, decisões | 6 |
 
 ### Eleitoral
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `tse` | TSE — eleições, candidatos, prestação de contas | 15 |
-| `anuncios_eleitorais` | Biblioteca de Anúncios da Meta — propaganda eleitoral na internet | 6 |
+| `tse` | TSE: eleições, candidatos, prestação de contas | 15 |
+| `anuncios_eleitorais` | Biblioteca de Anúncios da Meta: propaganda eleitoral na internet | 6 |
 
-### Meio Ambiente
-
-| Feature | Fonte | Tools |
-|---------|-------|:-----:|
-| `inpe` | INPE — focos de queimadas, desmatamento DETER/PRODES | 4 |
-| `ana` | ⚠️ **instável** ([#37](https://github.com/Mcp-Brasil/mcp-brasil/issues/37): o Hidroweb passou a exigir token e o SAR virou HTML) — ANA: estações hidrológicas, telemetria, reservatórios | 3 |
-| `ibama` | ⛔ **desligada** (`dadosabertos.ibama.gov.br` não resolve mais) — IBAMA (CKAN): autos de infração, CTF/APP, TCFA, biomas | 4 |
-
-### Energia e Infraestrutura
+### Meio ambiente
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `aneel` | ANEEL (CKAN) — SIGA, geração distribuída, tarifas, bandeiras | 4 |
-| `antt` | ANTT (CKAN) — rodovias concedidas, acidentes, cargas, passageiros | 4 |
+| `inpe` | INPE: focos de queimadas, desmatamento DETER/PRODES | 4 |
+| `ana` | **Instável** ([#37](https://github.com/Mcp-Brasil/mcp-brasil/issues/37): o Hidroweb passou a exigir token e o SAR virou HTML). ANA: estações hidrológicas, telemetria, reservatórios | 3 |
+| `ibama` | **Desligada** (`dadosabertos.ibama.gov.br` não resolve mais). IBAMA (CKAN): autos de infração, CTF/APP, TCFA, biomas | 4 |
+
+### Energia e infraestrutura
+
+| Feature | Fonte | Tools |
+|---------|-------|:-----:|
+| `aneel` | ANEEL (CKAN): SIGA, geração distribuída, tarifas, bandeiras | 4 |
+| `antt` | ANTT (CKAN): rodovias concedidas, acidentes, cargas, passageiros | 4 |
 
 ### Aviação
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `opensky` | OpenSky Network — voos ao vivo via ADS-B (rastreamento, tracks) | 6 |
+| `opensky` | OpenSky Network: voos ao vivo via ADS-B (rastreamento, trajetórias) | 6 |
 
 ### Saúde
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `saude` | CNES/DataSUS — estabelecimentos, profissionais, leitos | 15 |
-| `opendatasus` | ⚠️ **instável** (a API CKAN foi removida; o host redireciona para `dadosabertos.saude.gov.br` e as tools avisam) — OpenDataSUS: datasets de saúde pública | 7 |
-| `anvisa` | ⚠️ **instável** (o Cloudflare da ANVISA bloqueia até IP residencial brasileiro) — ANVISA: bulário, medicamentos, preços CMED, registros | 10 |
-| `denasus` | DENASUS — auditorias do SUS | 5 |
-| `imunizacao` | SI-PNI — vacinação, calendário, cobertura vacinal, SRAG (⚠️ as consultas ao CKAN do OpenDataSUS degradam com aviso) | 10 |
-| `bps` | BPS — preços de medicamentos e dispositivos médicos no SUS | 3 |
-| `farmacia_popular` | Farmácia Popular — medicamentos gratuitos, farmácias credenciadas | 8 |
-| `rename` | RENAME — medicamentos essenciais do SUS por princípio ativo | 5 |
+| `saude` | CNES/DataSUS: estabelecimentos, profissionais, leitos | 15 |
+| `opendatasus` | **Instável** (a API CKAN foi removida, o host redireciona para `dadosabertos.saude.gov.br` e as tools avisam). OpenDataSUS: datasets de saúde pública | 7 |
+| `anvisa` | **Instável** (o Cloudflare da ANVISA bloqueia até IP residencial brasileiro). ANVISA: bulário, medicamentos, preços CMED, registros | 10 |
+| `denasus` | DENASUS: auditorias do SUS | 5 |
+| `imunizacao` | SI-PNI: vacinação, calendário, cobertura vacinal, SRAG (**instável**: as consultas ao CKAN do OpenDataSUS degradam com aviso) | 10 |
+| `bps` | BPS: preços de medicamentos e dispositivos médicos no SUS | 3 |
+| `farmacia_popular` | Farmácia Popular: medicamentos gratuitos, farmácias credenciadas | 8 |
+| `rename` | RENAME: medicamentos essenciais do SUS por princípio ativo | 5 |
 
-### Segurança Pública
+### Segurança pública
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `atlas_violencia` | Atlas da Violência (IPEA/FBSP) — homicídios, violência por gênero/raça, armas de fogo | 7 |
-| `sinesp` | ⛔ **desligada** (`dados.mj.gov.br` não resolve mais) — SINESP/MJSP: datasets de segurança pública, sistema penitenciário | 6 |
-| `forum_seguranca` | Fórum Brasileiro de Segurança Pública — publicações, Anuário | 4 |
+| `atlas_violencia` | Atlas da Violência (IPEA/FBSP): homicídios, violência por gênero e raça, armas de fogo | 7 |
+| `sinesp` | **Desligada** (`dados.mj.gov.br` não resolve mais). SINESP/MJSP: datasets de segurança pública, sistema penitenciário | 6 |
+| `forum_seguranca` | Fórum Brasileiro de Segurança Pública: publicações, Anuário | 4 |
 
 ### Educação
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `inep` | INEP — índices educacionais (IDEB, indicadores) e pesquisas | 4 |
-| `fnde` | FNDE — repasses, merenda escolar, PNATE, transporte | 4 |
+| `inep` | INEP: índices educacionais (IDEB, indicadores) e pesquisas | 4 |
+| `fnde` | FNDE: repasses, merenda escolar, PNATE, transporte | 4 |
 
-### Compras Públicas
-
-| Feature | Fonte | Tools |
-|---------|-------|:-----:|
-| `compras` | PNCP + ComprasNet/SIASG — licitações, contratos, pregões, CATMAT | 28 |
-| `transferegov` | TransfereGov — emendas parlamentares PIX | 5 |
-
-### Mercado Financeiro e Notícias
+### Compras públicas
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `b3` | Bolsa B3 (brapi.dev) — cotações ações/FIIs/BDRs, históricos, índices | 6 |
-| `noticias` | RSS agregado — Câmara, Senado, Agência Brasil, BCB | 4 |
+| `compras` | PNCP e ComprasNet/SIASG: licitações, contratos, pregões, CATMAT | 29 |
+| `transferegov` | TransfereGov: emendas parlamentares PIX | 5 |
 
-### Dados Abertos e Utilidades
+### Mercado financeiro e notícias
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `brasilapi` | BrasilAPI — CEP, CNPJ, DDD, bancos, câmbio, FIPE, PIX | 16 |
-| `encontracep` | Encontra CEP — CEP com coordenadas, código IBGE, endereços do Censo 2022 e escolas/saúde próximas | 1 |
-| `dados_gov_br` | Portal de Dados Abertos (dados.gov.br) — datasets, organizações, temas, tags e reusos (exige chave) | 11 |
-| `diario_oficial` | Querido Diário + DOU — diários oficiais de 5.000+ cidades e da União (busca do DOU por página, via pesquisa.in.gov.br) | 10 |
-| `tabua_mares` | Tábua de Marés — previsão de marés para portos do litoral | 7 |
+| `b3` | Bolsa B3 (brapi.dev): cotações de ações, FIIs e BDRs, históricos, índices | 6 |
+| `noticias` | RSS agregado: Câmara, Senado, Agência Brasil, BCB | 4 |
 
-### Datasets locais (opt-in via env)
+### Dados abertos e utilidades
 
-Features que baixam CSVs/ZIPs grandes (~100MB–1,6GB) para **DuckDB embedded local**
-e expõem SQL via tools canned. Ativadas apenas quando listadas em `MCP_BRASIL_DATASETS`.
-Primeira carga: minutos (download + ingest); subsequentes: ms.
+| Feature | Fonte | Tools |
+|---------|-------|:-----:|
+| `brasilapi` | BrasilAPI: CEP, CNPJ, DDD, bancos, câmbio, FIPE, PIX | 16 |
+| `encontracep` | Encontra CEP: CEP com coordenadas, código IBGE, endereços do Censo 2022 e escolas e unidades de saúde próximas | 1 |
+| `dados_gov_br` | Portal de Dados Abertos (dados.gov.br): datasets, organizações, temas, tags e reusos (exige chave) | 11 |
+| `diario_oficial` | Querido Diário e DOU: diários oficiais de mais de 5.000 cidades e da União (**instável**: a busca do DOU está fora do ar, [#22](https://github.com/Mcp-Brasil/mcp-brasil/issues/22)) | 11 |
+| `tabua_mares` | Tábua de Marés: previsão de marés para portos do litoral | 7 |
+
+### Datasets locais
+
+Estas features baixam CSVs e ZIPs grandes (de 100 MB a 1,6 GB) para um DuckDB local e respondem com SQL por meio de tools prontas. Só são ativadas quando listadas em `MCP_BRASIL_DATASETS`. A primeira carga leva minutos (download e ingestão); as seguintes, milissegundos.
 
 | Feature | Fonte | Período | Tools |
 |---------|-------|---------|:-----:|
-| `spu_siapa` | SPU — imóveis da União (SIAPA completo, 813k imóveis com dominiais + uso especial) | 2026 snapshot | 8 |
-| `tse_candidatos` | TSE — candidatos de todas as eleições (~4M registros) | 2014-2024 | 8 |
-| `tse_bens` | TSE — bens declarados por candidatos, join via `sq_candidato` | 2014-2024 | 5 |
-| `tse_votacao` | TSE — votos por candidato × município × zona | 2014-2024 | 6 |
-| `tse_redes_sociais` | TSE — URLs Instagram/Facebook/Twitter dos candidatos | 2018-2024 | 4 |
-| `tse_fefc` | TSE — Fundo Eleitoral Especial (distribuição partido × gênero) | 2020, 2024 | 4 |
-| `anp_precos` | ANP — preços semanais de combustíveis (gasolina/etanol, diesel/GNV, GLP) em postos | 2024 integral | 7 |
-| `inep_censo_escolar` | INEP — Censo Escolar da Educação Básica (~180k escolas, infraestrutura, matrículas) | 2023 | 7 |
-| `inep_enem` | INEP — Microdados ENEM (~3,9M inscritos, notas, perfil socioeconômico) | 2023 | 6 |
-| `isp_rj` | ISP-RJ — estatísticas criminais mensais por CISP do Rio de Janeiro | 1991-present | 6 |
-| `anac_rab` | ANAC — Registro Aeronáutico Brasileiro (~75k aeronaves civis) | snapshot semanal | 6 |
-| `anac_vra` | ANAC — Voos Regulares Ativos (pontualidade, atrasos, origem/destino) | 2024 | 6 |
-| `anac_pontualidade` | ANAC — % de atrasos (>30 e >60 min) e cancelamentos por empresa e rota (Res. 218) | mensal | 5 |
-| `anac_tarifas` | ANAC — microdados de tarifas aéreas (~4,3M bilhetes/ano) | anual | 6 |
-| `cvm_fundos` | CVM — Cadastro de Fundos de Investimento (~40k fundos, PL, taxa adm, gestor) | snapshot diário | 6 |
+| `spu_siapa` | SPU: imóveis da União (SIAPA completo, 813 mil imóveis, dominiais e de uso especial) | snapshot de 2026 | 8 |
+| `tse_candidatos` | TSE: candidatos de todas as eleições (cerca de 4 milhões de registros) | 2014-2024 | 8 |
+| `tse_bens` | TSE: bens declarados por candidatos, com join por `sq_candidato` | 2014-2024 | 5 |
+| `tse_votacao` | TSE: votos por candidato, município e zona | 2014-2024 | 6 |
+| `tse_redes_sociais` | TSE: URLs de Instagram, Facebook e Twitter dos candidatos | 2018-2024 | 4 |
+| `tse_fefc` | TSE: Fundo Especial de Financiamento de Campanha (distribuição por partido e gênero) | 2020, 2024 | 4 |
+| `anp_precos` | ANP: preços semanais de combustíveis nos postos (gasolina, etanol, diesel, GNV, GLP) | 2024 inteiro | 7 |
+| `inep_censo_escolar` | INEP: Censo Escolar da Educação Básica (cerca de 180 mil escolas, infraestrutura, matrículas) | 2023 | 7 |
+| `inep_enem` | INEP: microdados do ENEM (cerca de 3,9 milhões de inscritos, notas, perfil socioeconômico) | 2023 | 6 |
+| `isp_rj` | ISP-RJ: estatísticas criminais mensais por CISP do Rio de Janeiro | 1991 até hoje | 6 |
+| `anac_rab` | ANAC: Registro Aeronáutico Brasileiro (cerca de 75 mil aeronaves civis) | snapshot semanal | 6 |
+| `anac_vra` | ANAC: Voos Regulares Ativos (pontualidade, atrasos, origem e destino) | 2024 | 6 |
+| `anac_pontualidade` | ANAC: percentual de atrasos (acima de 30 e de 60 min) e cancelamentos por empresa e rota (Res. 218) | mensal | 5 |
+| `anac_tarifas` | ANAC: microdados de tarifas aéreas (cerca de 4,3 milhões de bilhetes por ano) | anual | 6 |
+| `cvm_fundos` | CVM: cadastro de fundos de investimento (cerca de 40 mil fundos, PL, taxa de administração, gestor) | snapshot diário | 6 |
 
-Ative com:
+Para ativar, liste os datasets no `.env`:
+
 ```bash
-# .env
 MCP_BRASIL_DATASETS=tse_candidatos,tse_bens,tse_votacao
 ```
 
-Ver [guia de Datasets locais](docs/guide/datasets.md) para detalhes de uso.
+O [guia de datasets locais](docs/guide/datasets.md) explica o uso.
 
 ### Agentes
 
 | Feature | Fonte | Tools |
 |---------|-------|:-----:|
-| `redator` | Redação oficial — ofício, despacho, portaria, parecer, nota técnica | 5 |
+| `redator` | Redação oficial: ofício, despacho, portaria, parecer, nota técnica | 5 |
 
-> O server raiz também expõe 5 meta-tools: `listar_features`, `recomendar_tools`,
-> `planejar_consulta`, `executar_lote` e `listar_datasets_disponiveis`.
+### Meta-tools
+
+O servidor raiz expõe mais 5 tools: `listar_features`, `recomendar_tools`, `planejar_consulta`, `executar_lote` e `listar_datasets_disponiveis`.
 
 ## Chaves de API
 
-| API | Obrigatória? | Como obter |
-|-----|-------------|------------|
-| Portal da Transparência | Opcional | [Cadastro gratuito](https://portaldatransparencia.gov.br/api-de-dados/cadastrar-email) |
-| DataJud/CNJ | Opcional | [Cadastro gratuito](https://datajud-wiki.cnj.jus.br/api-publica/acesso) |
-| Anúncios Eleitorais (Meta) | Opcional | [Meta Ad Library API](https://www.facebook.com/ads/library/api/) |
-| Dados Abertos (dados.gov.br) | Opcional | Token gerado no [portal dados.gov.br](https://dados.gov.br) com login Gov.br |
-| brapi.dev (B3) | Opcional | [Token gratuito](https://brapi.dev/dashboard) para índices e múltiplas ações |
-| Todas as outras (64) | Nenhuma chave | — |
+Quatro features só são carregadas quando a chave está definida. A do brapi.dev é opcional: sem ela, a feature `b3` funciona com menos recursos. As outras 65 features não usam chave.
 
-Configure via variáveis de ambiente ou `.env`:
+| API | Variável | Sem a chave | Como obter |
+|-----|----------|-------------|------------|
+| Portal da Transparência | `TRANSPARENCIA_API_KEY` | `transparencia` não carrega | [Cadastro gratuito](https://portaldatransparencia.gov.br/api-de-dados/cadastrar-email) |
+| DataJud/CNJ | `DATAJUD_API_KEY` | `datajud` não carrega | [Cadastro gratuito](https://datajud-wiki.cnj.jus.br/api-publica/acesso) |
+| Anúncios Eleitorais (Meta) | `META_ACCESS_TOKEN` | `anuncios_eleitorais` não carrega | [Meta Ad Library API](https://www.facebook.com/ads/library/api/) |
+| Dados Abertos (dados.gov.br) | `DADOS_GOV_BR_API_KEY` | `dados_gov_br` não carrega | Token gerado no [portal dados.gov.br](https://dados.gov.br) com login Gov.br |
+| brapi.dev (B3) | `BRAPI_TOKEN` | `b3` carrega, sem índices e sem consulta de várias ações | [Token gratuito](https://brapi.dev/dashboard) |
+
+Defina as chaves como variáveis de ambiente ou num arquivo `.env`:
 
 ```bash
 TRANSPARENCIA_API_KEY=sua-chave
 DATAJUD_API_KEY=sua-chave
 META_ACCESS_TOKEN=seu-token
 DADOS_GOV_BR_API_KEY=sua-chave
+BRAPI_TOKEN=seu-token
 ```
 
 ## Configuração
 
-| Variável | Default | Descrição |
-|----------|---------|-----------|
-| `TRANSPARENCIA_API_KEY` | — | Chave do Portal da Transparência |
-| `DATAJUD_API_KEY` | — | Chave do DataJud/CNJ |
-| `META_ACCESS_TOKEN` | — | Token da [Meta Ad Library API](https://www.facebook.com/ads/library/api/) |
-| `DADOS_GOV_BR_API_KEY` | — | Chave do Portal de Dados Abertos (dados.gov.br) |
-| `MCP_BRASIL_FEATURES` | — | Allowlist CSV de features a expor. Vazio = todas. Ex: `ibge,brasilapi,bacen` |
-| `MCP_BRASIL_FEATURES_DISABLED` | — | Denylist CSV de features a nao registrar. Tem precedencia sobre a allowlist |
-| `MCP_BRASIL_TOOL_SEARCH` | `bm25` | Modo de discovery: `bm25`, `code_mode` ou `none` |
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `TRANSPARENCIA_API_KEY` | | Chave do Portal da Transparência |
+| `DATAJUD_API_KEY` | | Chave do DataJud/CNJ |
+| `META_ACCESS_TOKEN` | | Token da [Meta Ad Library API](https://www.facebook.com/ads/library/api/) |
+| `DADOS_GOV_BR_API_KEY` | | Chave do Portal de Dados Abertos (dados.gov.br) |
+| `BRAPI_TOKEN` | | Token do brapi.dev (B3) |
+| `ANTHROPIC_API_KEY` | | Usada por `recomendar_tools` e `planejar_consulta` (com o extra `[llm]`) |
+| `MCP_BRASIL_DOTENV` | `./.env` | Caminho do arquivo `.env` |
+| `MCP_BRASIL_FEATURES` | | Lista CSV das features a expor. Vazia, expõe todas. Ex.: `ibge,brasilapi,bacen` |
+| `MCP_BRASIL_FEATURES_DISABLED` | | Lista CSV das features a não registrar. Tem precedência sobre `MCP_BRASIL_FEATURES` |
+| `MCP_BRASIL_TOOL_SEARCH` | `bm25` | Modo de descoberta de tools: `bm25`, `code_mode` ou `none` |
 | `MCP_BRASIL_HTTP_TIMEOUT` | `30.0` | Timeout HTTP em segundos |
-| `MCP_BRASIL_HTTP_MAX_RETRIES` | `3` | Máximo de retentativas HTTP |
-| `MCP_BRASIL_DATASETS` | — | Lista CSV de datasets locais a ativar. Ex: `tse_candidatos,tse_bens` |
-| `MCP_BRASIL_DATASET_CACHE_DIR` | `~/.cache/mcp-brasil` | Diretório raiz do cache DuckDB |
-| `MCP_BRASIL_DATASET_REFRESH` | `auto` | `auto` (TTL), `never` (só cache) ou `force` (sempre baixar) |
-| `MCP_BRASIL_DATASET_TIMEOUT` | `600` | Timeout (s) do download de datasets grandes |
-| `MCP_BRASIL_LGPD_ALLOW_PII` | — | Lista CSV de datasets com PII liberada (ex: `tse_candidatos`) |
+| `MCP_BRASIL_HTTP_MAX_RETRIES` | `3` | Máximo de novas tentativas HTTP |
+| `MCP_BRASIL_DATASETS` | | Lista CSV dos datasets locais a ativar. Ex.: `tse_candidatos,tse_bens` |
+| `MCP_BRASIL_DATASET_CACHE_DIR` | `~/.cache/mcp-brasil` | Diretório do cache DuckDB |
+| `MCP_BRASIL_DATASET_REFRESH` | `auto` | `auto` (pelo TTL), `never` (só cache) ou `force` (sempre baixa) |
+| `MCP_BRASIL_DATASET_TIMEOUT` | `600` | Timeout em segundos do download de datasets grandes |
+| `MCP_BRASIL_DATASET_MAX_CACHE_GB` | `20` | Limite do cache total em GB |
+| `MCP_BRASIL_LGPD_ALLOW_PII` | | Lista CSV dos datasets com dados pessoais liberados. Ex.: `tse_candidatos` |
+
+A [referência de configuração](docs/reference/configuration.md) detalha os modos de busca de tools, o retry e o rate limiting.
 
 ## Documentação
 
-| Página | Descrição |
-|--------|-----------|
-| [Quick Start](docs/guide/quickstart.md) | Instalação e configuração em 2 minutos |
+| Página | Conteúdo |
+|--------|----------|
+| [Início rápido](docs/guide/quickstart.md) | Instalação e configuração |
+| [Claude.ai Web](docs/guide/claude-ai.md) | Uso no Claude.ai pelo navegador |
 | [Arquitetura](docs/concepts/architecture.md) | Como o projeto funciona por dentro |
-| [Catálogo de Features](docs/reference/features.md) | Todas as features e tools |
-| [Datasets locais (DuckDB)](docs/guide/datasets.md) | SIAPA + TSE 2014-2024 via SQL embedded |
-| [Smart Tools](docs/reference/smart-tools.md) | Meta-tools: planner, batch, discovery |
-| [Adicionando Features](docs/guide/adding-features.md) | Guia para contribuir com novas APIs |
+| [Catálogo de features](docs/reference/features.md) | Todas as features e tools |
+| [Datasets locais (DuckDB)](docs/guide/datasets.md) | SIAPA, TSE 2014-2024 e outros datasets via SQL local |
+| [Smart tools](docs/reference/smart-tools.md) | Meta-tools: planejador, lote, descoberta |
+| [Adicionando features](docs/guide/adding-features.md) | Como contribuir com novas APIs |
 | [Configuração](docs/reference/configuration.md) | Variáveis de ambiente e opções |
 | [Meta Ad Library API](docs/reference/meta-ad-library-api.md) | Referência da API de anúncios eleitorais da Meta |
-| [Code Mode](docs/reference/code-mode.md) | Discovery programático + sandbox Python (experimental) |
-| [Desenvolvimento](docs/guide/development.md) | Setup de dev, testes, lint, CI |
+| [Code mode](docs/reference/code-mode.md) | Descoberta programática e sandbox Python (experimental) |
+| [Desenvolvimento](docs/guide/development.md) | Ambiente de desenvolvimento, testes, lint, CI |
 
 ## Desenvolvimento
 
 ```bash
 git clone https://github.com/Mcp-Brasil/mcp-brasil.git
 cd mcp-brasil
-make dev              # Instalar dependências (prod + dev)
-make test             # Rodar todos os testes
+make dev                  # Instala as dependências (produção e dev)
+make test                 # Roda todos os testes
 make test-feature F=ibge  # Testes de uma feature
-make lint             # Lint + format check
-make fix              # Auto-fix lint + format
-make types            # mypy strict
-make ci               # lint + types + test
-make run              # Server stdio
-make serve            # Server HTTP :8000
-make inspect          # Listar tools/resources/prompts
+make lint                 # Lint e checagem de formato
+make fix                  # Corrige lint e formato
+make types                # mypy strict
+make ci                   # lint, types e test
+make run                  # Servidor stdio
+make serve                # Servidor HTTP na porta 8000
+make inspect              # Lista as features ativas e as puladas
+```
+
+Para recontar features, tools, resources e prompts depois de mudar o código:
+
+```bash
+uv run python scripts/contagens.py
 ```
 
 ## Arquitetura
 
-O projeto usa **Package by Feature** com **Auto-Registry** — cada feature é uma pasta auto-contida:
+O código é organizado por feature, e cada feature é uma pasta independente. O registry do servidor raiz encontra as features sozinho; não há lista para manter à mão.
 
 ```
 src/mcp_brasil/
-├── server.py              # Auto-registry (nunca editado manualmente)
+├── server.py              # Servidor raiz com o auto-registry (não se edita à mão)
 ├── _shared/               # Utilitários compartilhados
-│   └── datasets/          # Infra DuckDB local
-├── data/                  # 57 features — REST passthrough (4 desligadas)
+│   └── datasets/          # Infraestrutura do DuckDB local
+├── data/                  # 57 features de consulta a APIs (4 desligadas)
 │   ├── ibge/
 │   │   ├── __init__.py    # FEATURE_META
-│   │   ├── server.py      # FastMCP instance
+│   │   ├── server.py      # Instância FastMCP
 │   │   ├── tools.py       # Lógica das tools
-│   │   ├── client.py      # HTTP async
-│   │   ├── schemas.py     # Pydantic models
+│   │   ├── client.py      # Cliente HTTP async
+│   │   ├── schemas.py     # Modelos Pydantic
 │   │   └── constants.py   # URLs, códigos
 │   ├── bacen/
 │   └── ...
-├── datasets/              # 15 features — cache local DuckDB (opt-in via env)
-│   ├── spu_siapa/         # SIAPA 813k imóveis
-│   ├── tse_candidatos/    # TSE candidatos 2014-2024
+├── datasets/              # 15 features com cache local DuckDB (ativadas por env)
+│   ├── spu_siapa/         # SIAPA, 813 mil imóveis
+│   ├── tse_candidatos/    # Candidatos do TSE, 2014-2024
 │   └── ...
-└── agentes/               # 1 feature — agentes inteligentes
+└── agentes/               # 1 feature de agente
     └── redator/
 ```
 
-Três modalidades de feature coexistem:
+Há três tipos de feature:
 
-- **`data/`** — REST passthrough: HTTP async → Pydantic → tool formatada
-- **`datasets/`** — DuckDB embedded local: CSVs/ZIPs grandes com SQL,
-  gated por `MCP_BRASIL_DATASETS`, cache em `~/.cache/mcp-brasil/`
-- **`agentes/`** — Agentes inteligentes: tools + prompts + resources
-  compondo fluxos complexos (ex: redação oficial)
+- **`data/`**: consulta a API. Cliente HTTP async (httpx), resposta validada com Pydantic v2 e formatada pela tool, com rate limiting e backoff.
+- **`datasets/`**: DuckDB local. Baixa CSVs e ZIPs grandes e responde com SQL. Só carrega com `MCP_BRASIL_DATASETS`, e o cache fica em `~/.cache/mcp-brasil/`.
+- **`agentes/`**: tools, prompts e resources que juntos conduzem uma tarefa maior, como a redação oficial.
 
-Para adicionar uma nova feature, basta criar o diretório seguindo a convenção — o registry descobre automaticamente.
+Para adicionar uma feature, crie o diretório seguindo essa convenção e o registry a encontra.
 
 ## Contribuindo
 
-1. Fork o repositório
-2. Crie uma feature em `src/mcp_brasil/data/{feature}/` ou `agentes/{feature}/`
-3. Exporte `FEATURE_META` no `__init__.py` e `mcp: FastMCP` no `server.py`
-4. Adicione testes em `tests/data/{feature}/`
-5. Rode `make ci` e abra um PR
+O [CONTRIBUTING.md](CONTRIBUTING.md) tem o guia completo. Em resumo:
 
-## Disclaimer
+1. Faça um fork do repositório.
+2. Crie a feature em `src/mcp_brasil/data/{feature}/` ou `src/mcp_brasil/agentes/{feature}/`.
+3. Exporte `FEATURE_META` no `__init__.py` e `mcp: FastMCP` no `server.py`.
+4. Adicione testes em `tests/data/{feature}/`.
+5. Rode `make ci` e abra um PR.
 
-Este projeto integra um número significativo de APIs governamentais brasileiras, muitas com documentação inconsistente ou incompleta. Embora todo esforço tenha sido feito para garantir precisão, alguns endpoints podem retornar resultados inesperados ou ter cobertura parcial de parâmetros.
+## Aviso legal
 
-Este é um projeto open-source da comunidade — se encontrar algo quebrado ou que possa ser melhorado, **abra uma issue ou envie um PR**. O objetivo é tornar dados públicos brasileiros acessíveis via IA, juntos.
+Muitas APIs do governo têm documentação incompleta ou inconsistente. Alguns endpoints podem devolver resultados inesperados ou aceitar só parte dos parâmetros. Se encontrar algo quebrado ou que possa melhorar, abra uma issue ou envie um PR.
 
-Todos os dados vêm de APIs oficiais do governo brasileiro — o server não gera, modifica ou editorializa nenhum dado. **No entanto, modelos de IA que consomem este servidor podem alucinar, distorcer ou interpretar incorretamente respostas — VERIFIQUE NA FONTE OFICIAL antes de uso jornalístico, judicial, médico ou decisório.**
+Os dados vêm das APIs oficiais e o servidor não os gera, altera nem interpreta. Os modelos de IA que usam o servidor, porém, podem inventar, distorcer ou interpretar mal as respostas. **Confira na fonte oficial antes de usar em reportagem, processo judicial, saúde ou decisão.**
 
-### Não-oficialidade
+### Não oficialidade
 
-`mcp-brasil` é projeto **independente**. NÃO é serviço, programa ou parceria do Governo Federal, Ministérios, Agências, Tribunais ou de qualquer das instituições cujos dados acessa. Tampouco é endossado por Anthropic, OpenAI, GitHub, ou pelos modelos de IA clientes. A palavra "Brasil" no nome refere-se ao objeto (dados públicos brasileiros) e não a vinculação institucional.
+O mcp-brasil é um projeto independente. Não é serviço, programa ou parceria do Governo Federal, de ministérios, agências, tribunais ou de nenhuma das instituições cujos dados acessa. Também não tem endosso da Anthropic, da OpenAI, do GitHub nem dos fornecedores dos modelos de IA que o usam. "Brasil" no nome se refere ao assunto (dados públicos brasileiros), não a vínculo institucional.
 
 ### Conformidade legal
 
-Antes de operar este servidor — especialmente em cenários comerciais, com volume, em período eleitoral, ou envolvendo dados sensíveis (saúde, judicial, eleitoral) — **leia obrigatoriamente**:
+Antes de operar o servidor, principalmente em uso comercial, com volume alto, em período eleitoral ou com dados sensíveis (saúde, judicial, eleitoral), leia:
 
-- [SOURCES.md](SOURCES.md) — licença e disclaimer de cada fonte
-- [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) — Política de Uso Aceitável (vedações sob LGPD art. 11 §4, Lei 9.504/97, Res. CNJ 446/2022, etc.)
-- [NOTICE](NOTICE) — escopo da licença MIT e atribuições
+- [SOURCES.md](SOURCES.md): licença e aviso de cada fonte
+- [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md): Política de Uso Aceitável (vedações com base na LGPD art. 11 §4, na Lei 9.504/97, na Res. CNJ 446/2022 e outras)
+- [NOTICE](NOTICE): escopo da licença MIT e atribuições
 
 ## Licença
 
-- **Código deste repositório:** [MIT](LICENSE)
-- **Dados retornados pelas APIs:** licenças variadas — ver [SOURCES.md](SOURCES.md)
-- **Uso do servidor:** sujeito à [Política de Uso Aceitável](ACCEPTABLE_USE.md)
-- **Atribuições e disclaimers:** [NOTICE](NOTICE)
+- Código deste repositório: [MIT](LICENSE)
+- Dados retornados pelas APIs: licenças variadas, listadas em [SOURCES.md](SOURCES.md)
+- Uso do servidor: sujeito à [Política de Uso Aceitável](ACCEPTABLE_USE.md)
+- Atribuições e avisos: [NOTICE](NOTICE)
 
-## Star History
+## Star history
 
 <a href="https://www.star-history.com/?repos=Mcp-Brasil%2Fmcp-brasil&type=date&legend=top-left">
  <picture>
