@@ -123,7 +123,7 @@ claude mcp add mcp-brasil \
 
 ```bash
 TRANSPARENCIA_API_KEY=xxx DATAJUD_API_KEY=yyy \
-  fastmcp run mcp_brasil.server:mcp --transport http --port 8000
+  python -c "from mcp_brasil.server import mcp; mcp.run(transport='http', port=8000)"
 ```
 
 ## HTTP Client
