@@ -2,6 +2,69 @@
 
 Todas as mudanças notáveis do mcp-brasil estão documentadas neste arquivo.
 
+## [0.15.0] - 2026-12-19
+
+Primeira versão publicada desde abril. Junta as features criadas logo depois da v0.14.0 (que nunca chegaram ao PyPI, como o `b3`, #38), as correções de agosto, a leva de PRs da comunidade de dezembro e a manutenção do #68.
+
+### ⚠️ Mudanças que exigem atenção
+
+- **Python 3.11 ou mais novo.** O 3.10 chegou ao fim de vida em out/2026; o pacote agora testa e declara 3.11 a 3.14 (#68).
+- **fastmcp ≥ 4.2,<5 e mcp ≥ 2.3.** Suporte à revisão 2026-07-28 do protocolo MCP (`server/discover`, #40). O lockfile saiu de fastmcp 3.2.3 / mcp 1.26.0 para fastmcp 4.2.10 / mcp 2.4.0 e zerou as 74 vulnerabilidades conhecidas das dependências de produção (#68).
+- **Features desligadas** (`enabled=False`) porque a fonte saiu do ar: `mj`, `sinesp` (DNS de `dados.mj.gov.br` morto), `ibama` (DNS de `dadosabertos.ibama.gov.br` morto) e `spu_geo` (GeoServer da SPU sem conexão). As tools delas deixam de ser registradas (#68).
+
+### Features
+
+- **b3:** cotações de ações, FIIs, BDRs e cripto via brapi.dev, com token opcional
+- **noticias:** agregador RSS (Câmara, Senado, Agência Brasil, BCB)
+- **governadores:** governadores em exercício (nome, partido, mandato, vice)
+- **bcb_olinda:** PTAX e Expectativas Focus via OData
+- **siconfi:** finanças subnacionais (RREO, RGF, DCA)
+- **ipeadata, aneel, ibama, antt, mj:** novas fontes via OData e CKAN
+- **opensky:** voos ao vivo via ADS-B
+- **datasets:** ANP preços de combustíveis, INEP Censo Escolar e ENEM, ISP-RJ, CVM fundos, ANAC (RAB, VRA, pontualidade e tarifas); o loader passa a aceitar Parquet e XLSX
+- **deploy:** warmup de datasets no entrypoint e `scripts/warmup_datasets.py`
+- **encontracep:** tool `consultar_cep_detalhado`, com coordenadas, código IBGE, endereços do Censo 2022 e escolas e unidades de saúde próximas (#64, @pauloribeirobr)
+- **registry:** selecionar features por variável de ambiente (`MCP_BRASIL_FEATURES` e `MCP_BRASIL_FEATURES_DISABLED`) (#46, @dasgltd)
+- **pacote:** comando `mcp-brasil` (`uvx mcp-brasil`), marcador `py.typed` e links do projeto na página do PyPI (#68)
+- **ci:** canary semanal de saúde das fontes de dados, com issue automática (#33, @jxnxts); endpoints reais para `tce_ce`, `camara` e `b3` (#49, @LucasLeao18); nuvem e região do runner no relatório, redirect para outro host e resposta não-JSON tratados como falha, e endpoints reais para a PTAX e o OpenDataSUS (#68)
+
+### Bug Fixes
+
+- **tce_ce:** migrar para a API SIM 2.0 (a antiga respondia 404 em tudo desde março) e trazer o contratado nos contratos (#56, @LucasAbreu01)
+- **inpe:** migrar os focos de queimadas para o servidor de CSV e o DETER/PRODES para o WFS do TerraBrasilis (#66, @vstiago)
+- **transparencia:** corrigir os endpoints de pessoa jurídica e de contrato por id, validar CPF/CNPJ e tratar respostas vazias (#65, @vstiago)
+- **diario_oficial:** propagar falhas da busca do DOU em vez de devolver "nenhum resultado" (#47, @LucasLeao18); Querido Diário no host novo `api.queridodiario.org.br` (#68)
+- **brasilapi:** usar o boletim de fechamento da PTAX em `consultar_cotacao` (#57, @leopranzl)
+- **bcb_olinda:** a PTAX respondia HTTP 500 em todas as tools porque `params={}` apagava a query string (#68)
+- **compras:** `pncp_buscar_pca` com barra final na URL (`/v1/pca` devolvia 403) (#68)
+- **tcu:** aceitar `null` nos campos de texto das certidões (#45, @dasgltd)
+- **server:** tolerar `arguments`/`consultas` enviados como string JSON (#19, @Rodrigorm33)
+- **cache:** preservar resultados `None` no `ttl_cache` (#20, @joaoclaudio82)
+- **batch:** tolerar `args` aninhado como string JSON no `executar_lote` (#29, @jxnxts)
+- **server:** anunciar a versão do pacote no `serverInfo`, não a do FastMCP (#30, @jxnxts)
+- **tabua_mares:** migrar para tabuamare.api.br e corrigir o tipo de `id` (#31, @jxnxts)
+- **foundry:** remover o fallback `DEFAULT_ENDPOINT` em `test` e `delete` (#42, @Anai-Guo)
+- **siconfi:** aceitar campos nulos no schema de Ente
+- **ipeadata:** ordenar séries no cliente (o OData ignora `$orderby`)
+- **anac_rab:** extrair a UF corretamente do campo de operadores
+- **tse_redes_sociais:** remover o fallback morto de `ANO_ELEICAO`
+- **datasets/loader:** limitar a memória do DuckDB, gravar em tmpfs e isolar o warmup por subprocesso
+
+### Miscellaneous
+
+- **startup:** dotenv restrito ao cwd e banner desligado no stdio (#32, @jxnxts)
+- **legal:** NOTICE, SOURCES.md e ACCEPTABLE_USE.md; repositório movido para Mcp-Brasil/mcp-brasil
+
+### CI/CD
+
+- Remover o deploy Azure do release (#50, @jxnxts) e os workflows Azure desativados (#68)
+- Job `ci (latest deps)`, que testa sem o lock, com as versões mais novas que os pisos permitem (#68)
+
+### Documentation
+
+- README com contagens conferidas contra o código (69 features ligadas, 524 tools), fontes desligadas e instáveis marcadas (#68)
+- Seção Google Antigravity no README (#17, @vyolla)
+
 ## [0.14.0] - 2026-04-24
 
 ### Bug Fixes
