@@ -7,10 +7,12 @@ package transparencia
 // `http://127.0.0.1` fez 99 requisições contra serviços locais. Como o motor
 // roda embarcado (MCP/CLI/servidor HTTP), qualquer URL vinda de fora precisa
 // ser tratada como não confiável.
+// Esta fatia não expõe parâmetro de URL: o único conector (SICONFI) tem base fixa.
 //
 // Defesa em profundidade, em três camadas:
-//  1. ValidatePublicURL na entrada (OverrideURL do usuário exige HTTPS e
-//     host público; ver DiscoverPortal e cmd/transparencia-go).
+//  1. ValidatePublicURL valida a sintaxe do destino (esquema, credenciais
+//     embutidas, host interno, IP literal, formato não canônico). Para URL
+//     vinda do usuário, exigir HTTPS (requireHTTPS=true).
 //  2. Transporte guardado (SafeTransport/NewSafeHTTPClient) em todos os
 //     clients default criados internamente: valida esquema/host a cada
 //     requisição (inclusive cada redirect) e só disca IPs públicos.
@@ -20,11 +22,10 @@ package transparencia
 //     muda entre a checagem e o dial não consegue apontar para a rede
 //     interna. No TLS, o ServerName continua sendo o hostname original.
 //
-// Exceção documentada: URLs de portais conhecidas dos dados internos do
-// catálogo (397 portais municipais ainda são http) podem ser http — não são
-// entrada do usuário. Mesmo assim elas passam pelo transporte guardado, ou
-// seja, o IP final precisa ser público. Só a URL livre do usuário
-// (OverrideURL) exige HTTPS.
+// Exceção documentada: portais municipais conhecidos do catálogo podem ser
+// http (muitos ainda são). URLs assim não são entrada do usuário, mas mesmo
+// assim passam pelo transporte guardado — o IP final precisa ser público.
+// Só uma URL informada pelo usuário exige HTTPS (requireHTTPS=true).
 //
 // Clients injetados por quem chama, com transporte próprio (ex.: testes com
 // httptest em 127.0.0.1), NÃO são alterados: quem injeta o transporte assume
@@ -50,7 +51,7 @@ var ErrURLRecusadaSSRF = errors.New("URL recusada pela proteção SSRF")
 // faixasIPBloqueadas são as faixas que nunca podem ser destino de uma
 // requisição do motor: loopback, rede privada, link-local (inclui o
 // endpoint de metadados de nuvem 169.254.169.254), CGNAT, documentação,
-// benchmarking, multicast/reservado e túneis IPv6 que embutem um IPv4
+// benchmarking, multicast/reservado, faixas especiais ou obsoletas e túneis IPv6
 // (NAT64/Teredo/6to4 poderiam embutir um endereço interno).
 var faixasIPBloqueadas = []netip.Prefix{
 	// IPv4
@@ -60,8 +61,10 @@ var faixasIPBloqueadas = []netip.Prefix{
 	netip.MustParsePrefix("127.0.0.0/8"),     // loopback
 	netip.MustParsePrefix("169.254.0.0/16"),  // link-local (RFC 3927), metadados de nuvem
 	netip.MustParsePrefix("172.16.0.0/12"),   // privado (RFC 1918)
+	netip.MustParsePrefix("192.0.0.0/24"),    // atribuições IETF (RFC 6890): não roteável
 	netip.MustParsePrefix("192.0.2.0/24"),    // documentação TEST-NET-1 (RFC 5737)
 	netip.MustParsePrefix("192.168.0.0/16"),  // privado (RFC 1918)
+	netip.MustParsePrefix("192.88.99.0/24"),  // relay anycast 6to4 (RFC 7526, obsoleto)
 	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking (RFC 2544)
 	netip.MustParsePrefix("198.51.100.0/24"), // documentação TEST-NET-2 (RFC 5737)
 	netip.MustParsePrefix("203.0.113.0/24"),  // documentação TEST-NET-3 (RFC 5737)
@@ -77,9 +80,13 @@ var faixasIPBloqueadas = []netip.Prefix{
 	netip.MustParsePrefix("2001:2::/48"),    // benchmarking (RFC 5180)
 	netip.MustParsePrefix("2001:db8::/32"),  // documentação (RFC 3849)
 	netip.MustParsePrefix("2001:20::/28"),   // ORCHIDv2 (RFC 7343)
+	netip.MustParsePrefix("2001:10::/28"),   // ORCHID (RFC 4843, obsoleto)
 	netip.MustParsePrefix("2002::/16"),      // 6to4 (RFC 3056): embute IPv4
 	netip.MustParsePrefix("fc00::/7"),       // unique local (RFC 4193)
 	netip.MustParsePrefix("fe80::/10"),      // link-local
+	netip.MustParsePrefix("fec0::/10"),      // site-local (RFC 3879, obsoleto)
+	netip.MustParsePrefix("3fff::/20"),      // documentação (RFC 9637)
+	netip.MustParsePrefix("5f00::/16"),      // SRv6 SIDs (RFC 9602)
 	netip.MustParsePrefix("ff00::/8"),       // multicast
 }
 
@@ -399,35 +406,4 @@ func NewSafeHTTPClient(timeout time.Duration) *http.Client {
 		CheckRedirect: safeCheckRedirect,
 		Timeout:       timeout,
 	}
-}
-
-// clientComTransporteGuardado informa se o client usa o transporte guardado
-// (ou seja, se a política anti-SSRF está ativa para ele).
-func clientComTransporteGuardado(c *http.Client) bool {
-	if c == nil {
-		return false
-	}
-	_, ok := c.Transport.(*safeTransport)
-	return ok
-}
-
-// garantirClientGuardado normaliza o client de entrada do DiscoverPortal:
-// nil vira um client guardado novo; client com Transport nil (que usaria o
-// http.DefaultTransport sem guarda) é clonado com transporte guardado, sem
-// mutar o client de quem chamou. Client com transporte próprio injetado é
-// devolvido como está — quem injeta assume a política de rede (testes com
-// httptest em 127.0.0.1 dependem disso).
-func garantirClientGuardado(c *http.Client, timeout time.Duration) *http.Client {
-	if c == nil {
-		return NewSafeHTTPClient(timeout)
-	}
-	if c.Transport == nil {
-		clone := *c
-		clone.Transport = SafeTransport(nil)
-		if clone.CheckRedirect == nil {
-			clone.CheckRedirect = safeCheckRedirect
-		}
-		return &clone
-	}
-	return c
 }

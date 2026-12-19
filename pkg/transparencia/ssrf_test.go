@@ -66,7 +66,10 @@ func TestIsPublicIP(t *testing.T) {
 		{"192.0.2.1", false},
 		{"198.51.100.1", false},
 		{"203.0.113.1", false},
+		{"192.0.0.1", false},   // atribuições IETF (RFC 6890)
+		{"192.88.99.1", false}, // relay anycast 6to4 (obsoleto)
 		{"2001:db8::1", false},
+		{"3fff::1", false}, // documentação IPv6 (RFC 9637)
 		{"198.18.0.1", false},
 		{"198.19.255.1", false},
 		// Multicast / reservado / broadcast
@@ -77,7 +80,10 @@ func TestIsPublicIP(t *testing.T) {
 		// Túneis IPv6 que embutem IPv4 interno
 		{"64:ff9b::7f00:1", false}, // NAT64 de 127.0.0.1
 		{"2001::1", false},         // Teredo
+		{"2001:10::1", false},      // ORCHID (obsoleto)
 		{"2002:7f00:1::1", false},  // 6to4 de 127.0.0.1
+		{"fec0::1", false},         // site-local (obsoleto)
+		{"5f00::1", false},         // SRv6 SIDs
 		// IPv4-mapped de endereço interno
 		{"::ffff:127.0.0.1", false},
 		{"::ffff:10.0.0.1", false},
@@ -123,6 +129,7 @@ func TestValidatePublicURL(t *testing.T) {
 		{"https://10.0.0.5/", true, false},
 		{"https://192.168.0.1/", true, false},
 		{"https://169.254.169.254/latest/meta-data/", true, false},
+		{"https://192.0.0.1/", true, false},
 		{"https://[::ffff:127.0.0.1]/", true, false},
 		// IP em formato não canônico (alguns resolvedores leem como 127.0.0.1)
 		{"https://2130706433/", true, false},
@@ -439,4 +446,3 @@ func TestTLSVerificaHostnameOriginalDiscandoIP(t *testing.T) {
 		t.Error("certificado para outro hostname deveria ser recusado")
 	}
 }
-

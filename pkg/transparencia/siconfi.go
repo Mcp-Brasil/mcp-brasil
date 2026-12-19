@@ -3,6 +3,7 @@ package transparencia
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,9 @@ import (
 const (
 	siconfiBaseURL = "https://apidatalake.tesouro.gov.br/ords/siconfi/tt"
 )
+
+// ErrEnteInvalido é retornado quando idEnte não é um código IBGE válido.
+var ErrEnteInvalido = errors.New("id_ente inválido: informe o código IBGE do ente (2 dígitos para UF, 7 para município)")
 
 // SiconfiClient é o cliente HTTP nativo em Go para a API pública do Tesouro Nacional (SICONFI).
 type SiconfiClient struct {
@@ -28,6 +32,8 @@ func NewSiconfiClient() *SiconfiClient {
 }
 
 // NewSiconfiClientWithBaseURL cria um cliente SICONFI com URL base customizada (útil para testes).
+// Sem client injetado vale o client guardado: uma base em IP privado ou
+// loopback é recusada pela proteção SSRF.
 func NewSiconfiClientWithBaseURL(baseURL string, httpClient *http.Client) *SiconfiClient {
 	if httpClient == nil {
 		httpClient = NewSafeHTTPClient(15 * time.Second)
@@ -46,8 +52,26 @@ type siconfiEntregasResponse struct {
 	Items []EntregaItem `json:"items"`
 }
 
+// idEnteValido aceita só dígitos (2 para UF, até 7 para município). O valor é
+// interpolado na query string, então qualquer outro formato é recusado antes
+// de montar a URL.
+func idEnteValido(idEnte string) bool {
+	if len(idEnte) < 2 || len(idEnte) > 7 {
+		return false
+	}
+	for i := 0; i < len(idEnte); i++ {
+		if idEnte[i] < '0' || idEnte[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // FetchDCA busca os dados da Declaração de Contas Anuais (Balanço Patrimonial e Orçamentário) no SICONFI.
 func (c *SiconfiClient) FetchDCA(ctx context.Context, idEnte string, ano int) ([]FiscalItem, error) {
+	if !idEnteValido(idEnte) {
+		return nil, ErrEnteInvalido
+	}
 	if ano <= 0 {
 		ano = time.Now().Year() - 1
 	}
@@ -81,6 +105,9 @@ func (c *SiconfiClient) FetchDCA(ctx context.Context, idEnte string, ano int) ([
 
 // FetchRREO busca o Relatório Resumido da Execução Orçamentária bimestral no SICONFI.
 func (c *SiconfiClient) FetchRREO(ctx context.Context, idEnte string, ano int, periodo int) ([]FiscalItem, error) {
+	if !idEnteValido(idEnte) {
+		return nil, ErrEnteInvalido
+	}
 	if ano <= 0 {
 		ano = time.Now().Year()
 	}
@@ -117,7 +144,16 @@ func (c *SiconfiClient) FetchRREO(ctx context.Context, idEnte string, ano int, p
 }
 
 // FetchRGF busca o Relatório de Gestão Fiscal (Despesa com Pessoal LRF, Dívida e Limites) no SICONFI.
+// Sem periodicidade informada, tenta os períodos mais recentes primeiro. Se
+// algum período responder 200 (mesmo sem itens), é "sem dados"; se todos
+// falharem, o erro é explícito — nunca lista vazia silenciosa.
 func (c *SiconfiClient) FetchRGF(ctx context.Context, idEnte string, ano int, periodicidade string, periodo int) ([]FiscalItem, error) {
+	if !idEnteValido(idEnte) {
+		return nil, ErrEnteInvalido
+	}
+	if periodicidade != "" && periodicidade != "S" && periodicidade != "Q" {
+		return nil, errors.New("periodicidade inválida: use \"S\" (semestral) ou \"Q\" (trimestral)")
+	}
 	if ano <= 0 {
 		ano = time.Now().Year() - 1
 	}
@@ -143,6 +179,8 @@ func (c *SiconfiClient) FetchRGF(ctx context.Context, idEnte string, ano int, pe
 	}
 
 	var lastErr error
+	semDados := false
+	ultimoStatus := 0
 	for _, a := range attempts {
 		url := fmt.Sprintf("%s/rgf?an_exercicio=%d&in_periodicidade=%s&nr_periodo=%d&co_tipo_demonstrativo=RGF&co_poder=E&id_ente=%s",
 			c.baseURL, ano, a.per, a.nr, idEnte)
@@ -160,25 +198,40 @@ func (c *SiconfiClient) FetchRGF(ctx context.Context, idEnte string, ano int, pe
 			continue
 		}
 		if resp.StatusCode != http.StatusOK {
+			ultimoStatus = resp.StatusCode
 			resp.Body.Close()
 			continue
 		}
 		var res siconfiFiscalResponse
 		decErr := json.NewDecoder(resp.Body).Decode(&res)
 		resp.Body.Close()
-		if decErr == nil && len(res.Items) > 0 {
+		if decErr != nil {
+			return nil, fmt.Errorf("falha ao decodificar resposta JSON RGF: %w", decErr)
+		}
+		if len(res.Items) > 0 {
 			return res.Items, nil
 		}
+		// 200 sem itens: sem dados neste período, tenta o próximo.
+		semDados = true
 	}
 
-	if lastErr != nil {
+	switch {
+	case semDados:
+		return []FiscalItem{}, nil
+	case ultimoStatus != 0:
+		return nil, fmt.Errorf("SICONFI não respondeu o RGF em nenhum período tentado (último status %d)", ultimoStatus)
+	case lastErr != nil:
 		return nil, fmt.Errorf("falha ao consultar RGF no SICONFI: %w", lastErr)
+	default:
+		return []FiscalItem{}, nil
 	}
-	return []FiscalItem{}, nil
 }
 
 // FetchEntregas busca o status de entrega dos relatórios fiscais obrigatórios pela LRF.
 func (c *SiconfiClient) FetchEntregas(ctx context.Context, idEnte string, ano int) ([]EntregaItem, error) {
+	if !idEnteValido(idEnte) {
+		return nil, ErrEnteInvalido
+	}
 	if ano <= 0 {
 		ano = time.Now().Year()
 	}

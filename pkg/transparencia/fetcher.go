@@ -2,6 +2,7 @@ package transparencia
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -33,9 +34,16 @@ func NewFetcher(timeout time.Duration) *Fetcher {
 	}
 }
 
+// portalOnline trata 403 como online: é comum em portais com WAF ativo.
+func portalOnline(status int) bool {
+	return status < 400 || status == http.StatusForbidden
+}
+
 // Probe verifica o status de resposta de uma URL de transparência.
 func (f *Fetcher) Probe(ctx context.Context, alvo, url string) ProbeResult {
 	start := time.Now()
+	const userAgent = "mcp-brasil/1.0 (Go engine; Transparencia Nacional)"
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
 	if err != nil {
 		return ProbeResult{
@@ -46,43 +54,65 @@ func (f *Fetcher) Probe(ctx context.Context, alvo, url string) ProbeResult {
 			Erro:    err.Error(),
 		}
 	}
-	req.Header.Set("User-Agent", "mcp-brasil/1.0 (Go engine; Transparencia Nacional)")
+	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := f.client.Do(req)
-	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
-		// Fallback para GET se HEAD falhar (alguns servidores bloqueiam HEAD)
-		reqGet, errGet := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if errGet == nil {
-			reqGet.Header.Set("User-Agent", "mcp-brasil/1.0 (Go engine; Transparencia Nacional)")
-			respGet, errGet2 := f.client.Do(reqGet)
-			if errGet2 == nil {
-				defer respGet.Body.Close()
-				return ProbeResult{
-					Alvo:       alvo,
-					URL:        url,
-					StatusHTTP: respGet.StatusCode,
-					TempoMs:    time.Since(start).Milliseconds(),
-					Online:     respGet.StatusCode < 400 || respGet.StatusCode == 403, // 403 é comum em portais com WAF ativo
-				}
+		// Recusa da guarda anti-SSRF ou contexto encerrado não melhora com GET.
+		if errors.Is(err, ErrURLRecusadaSSRF) || ctx.Err() != nil {
+			return ProbeResult{
+				Alvo:    alvo,
+				URL:     url,
+				TempoMs: time.Since(start).Milliseconds(),
+				Online:  false,
+				Erro:    err.Error(),
 			}
 		}
+		// HEAD falhou no transporte: tenta GET (alguns servidores quebram em HEAD).
+	} else {
+		resp.Body.Close()
+		// 405/501: o servidor não aceita HEAD, cai para GET.
+		if resp.StatusCode != http.StatusMethodNotAllowed && resp.StatusCode != http.StatusNotImplemented {
+			return ProbeResult{
+				Alvo:       alvo,
+				URL:        url,
+				StatusHTTP: resp.StatusCode,
+				TempoMs:    time.Since(start).Milliseconds(),
+				Online:     portalOnline(resp.StatusCode),
+			}
+		}
+	}
+
+	reqGet, errGet := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if errGet != nil {
 		return ProbeResult{
 			Alvo:    alvo,
 			URL:     url,
-			TempoMs: elapsed,
+			TempoMs: time.Since(start).Milliseconds(),
 			Online:  false,
-			Erro:    err.Error(),
+			Erro:    errGet.Error(),
 		}
 	}
-	defer resp.Body.Close()
+	reqGet.Header.Set("User-Agent", userAgent)
+
+	respGet, errGet2 := f.client.Do(reqGet)
+	if errGet2 != nil {
+		return ProbeResult{
+			Alvo:    alvo,
+			URL:     url,
+			TempoMs: time.Since(start).Milliseconds(),
+			Online:  false,
+			Erro:    errGet2.Error(),
+		}
+	}
+	defer respGet.Body.Close()
 
 	return ProbeResult{
 		Alvo:       alvo,
 		URL:        url,
-		StatusHTTP: resp.StatusCode,
-		TempoMs:    elapsed,
-		Online:     resp.StatusCode < 400 || resp.StatusCode == 403,
+		StatusHTTP: respGet.StatusCode,
+		TempoMs:    time.Since(start).Milliseconds(),
+		Online:     portalOnline(respGet.StatusCode),
 	}
 }
 

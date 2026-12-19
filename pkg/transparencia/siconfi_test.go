@@ -1,0 +1,130 @@
+package transparencia
+
+// Testes do cliente SICONFI com servidor local (httptest) e client injetado.
+// O último teste prova que, sem client injetado, o default guardado recusa
+// uma base em loopback — a proteção SSRF cobre os conectores.
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+const corpoDCA = `{"items":[{"exercicio":2024,"instituicao":"Prefeitura","cod_ibge":5300108,"uf":"DF",` +
+	`"anexo":"DCA-Anexo I","conta":"Ativo Total","cod_conta":"1","coluna":"Fim_Exercicio","valor":10.5,"populacao":100}]}`
+
+func TestSiconfiFetchDCA(t *testing.T) {
+	var reqs atomic.Int64
+	var uri atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqs.Add(1)
+		uri.Store(r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, corpoDCA)
+	}))
+	defer srv.Close()
+
+	client := NewSiconfiClientWithBaseURL(srv.URL, srv.Client())
+	itens, err := client.FetchDCA(context.Background(), "5300108", 2024)
+	if err != nil {
+		t.Fatalf("FetchDCA: %v", err)
+	}
+	if len(itens) != 1 || itens[0].CodIBGE != 5300108 || itens[0].Valor != 10.5 {
+		t.Errorf("itens = %+v", itens)
+	}
+	if got, _ := uri.Load().(string); got != "/dca?an_exercicio=2024&id_ente=5300108" {
+		t.Errorf("request = %q", got)
+	}
+	if reqs.Load() != 1 {
+		t.Errorf("requisições = %d, esperava 1", reqs.Load())
+	}
+}
+
+func TestSiconfiErroDeStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, "erro")
+	}))
+	defer srv.Close()
+
+	client := NewSiconfiClientWithBaseURL(srv.URL, srv.Client())
+	_, errDCA := client.FetchDCA(context.Background(), "53", 2024)
+	_, errRREO := client.FetchRREO(context.Background(), "53", 2024, 1)
+	_, errEntregas := client.FetchEntregas(context.Background(), "53", 2024)
+	for nome, err := range map[string]error{"DCA": errDCA, "RREO": errRREO, "Entregas": errEntregas} {
+		if err == nil || !strings.Contains(err.Error(), "502") {
+			t.Errorf("%s: erro = %v, esperava status 502 explícito", nome, err)
+		}
+	}
+}
+
+func TestSiconfiRecusaParametrosInvalidosAntesDeRequisitar(t *testing.T) {
+	var reqs atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reqs.Add(1) }))
+	defer srv.Close()
+	client := NewSiconfiClientWithBaseURL(srv.URL, srv.Client())
+
+	for _, id := range []string{"", "5", "53001081", "abc", "5300108&an_exercicio=2000", "5300108 "} {
+		if _, err := client.FetchDCA(context.Background(), id, 2024); !errors.Is(err, ErrEnteInvalido) {
+			t.Errorf("idEnte %q: erro = %v, esperava ErrEnteInvalido", id, err)
+		}
+	}
+	if _, err := client.FetchRGF(context.Background(), "5300108", 2024, "S&x=1", 1); err == nil {
+		t.Error("periodicidade inválida deveria ser recusada")
+	}
+	if reqs.Load() != 0 {
+		t.Errorf("servidor recebeu %d requisições; nada deveria ser enviado", reqs.Load())
+	}
+}
+
+func TestSiconfiRGF(t *testing.T) {
+	var tentativas atomic.Int64
+	todosFalham := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		tentativas.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer todosFalham.Close()
+
+	// Todos os períodos em erro: nunca lista vazia silenciosa.
+	client := NewSiconfiClientWithBaseURL(todosFalham.URL, todosFalham.Client())
+	itens, err := client.FetchRGF(context.Background(), "5300108", 2024, "", 0)
+	if err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("RGF com todos os períodos em 503: itens=%v err=%v, esperava erro explícito", itens, err)
+	}
+	if tentativas.Load() != 4 {
+		t.Errorf("tentativas = %d, esperava 4 (S2, Q3, Q1, S1)", tentativas.Load())
+	}
+
+	// 200 sem itens: sem dados, sem erro.
+	semDados := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"items":[]}`)
+	}))
+	defer semDados.Close()
+	client = NewSiconfiClientWithBaseURL(semDados.URL, semDados.Client())
+	itens, err = client.FetchRGF(context.Background(), "5300108", 2024, "Q", 1)
+	if err != nil || len(itens) != 0 {
+		t.Errorf("RGF 200 sem itens: itens=%v err=%v, esperado lista vazia sem erro", itens, err)
+	}
+}
+
+func TestSiconfiBaseInternaRecusadaPelaGuarda(t *testing.T) {
+	var reqs atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reqs.Add(1) }))
+	defer srv.Close()
+
+	// Sem client injetado vale o client guardado: a base em loopback é recusada.
+	client := NewSiconfiClientWithBaseURL(srv.URL, nil)
+	_, err := client.FetchDCA(context.Background(), "5300108", 2024)
+	if !errors.Is(err, ErrURLRecusadaSSRF) {
+		t.Errorf("erro = %v, esperava ErrURLRecusadaSSRF", err)
+	}
+	if reqs.Load() != 0 {
+		t.Errorf("servidor recebeu %d requisições", reqs.Load())
+	}
+}
