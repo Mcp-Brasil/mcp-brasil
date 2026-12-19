@@ -32,6 +32,7 @@ from .constants import (
     INSTRUMENTOS_COBRANCA_URL,
     MAX_DATE_RANGE_DAYS,
     ORGAOS_URL,
+    PCA_CONSULTA_URL,
     PCA_URL,
 )
 from .schemas import (
@@ -639,7 +640,7 @@ async def buscar_pca(
         "pagina": str(pagina),
         "tamanhoPagina": str(min(max(tamanho, 10), 500)),
     }
-    data: dict[str, Any] = await http_get(PCA_URL, params=params)
+    data: dict[str, Any] = await http_get(PCA_CONSULTA_URL, params=params)
     items = data.get("data", data.get("resultado", []))
     if not isinstance(items, list):
         items = []

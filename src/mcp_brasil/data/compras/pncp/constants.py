@@ -19,6 +19,9 @@ FORNECEDORES_URL = f"{PNCP_API_BASE}/fornecedores"
 ORGAOS_URL = "https://pncp.gov.br/api/pncp/v1/orgaos"
 CONTRATACAO_DETALHE_URL = f"{PNCP_API_BASE}/orgaos"
 PCA_URL = f"{PNCP_API_BASE}/pca"
+# A consulta por ano exige a barra final: /v1/pca devolve 403, /v1/pca/ devolve 200.
+# As sub-rotas (/pca/atualizacao, /pca/usuario) funcionam sem ela.
+PCA_CONSULTA_URL = f"{PCA_URL}/"
 INSTRUMENTOS_COBRANCA_URL = f"{PNCP_API_BASE}/instrumentoscobranca/inclusao"
 
 # Paginação
