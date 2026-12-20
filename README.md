@@ -12,15 +12,15 @@ Servidor MCP para dados públicos brasileiros
 
 O mcp-brasil liga agentes de IA (Claude, GPT, Copilot e outros clientes MCP) a APIs e bases do governo brasileiro: economia, legislativo, transparência, judiciário, eleições, meio ambiente, saúde, educação, segurança pública, compras públicas, fiscal de estados e municípios, aviação e energia.
 
-São 69 features ligadas, com 524 tools, 126 resources e 97 prompts, mais 5 meta-tools no servidor raiz. Quatro features exigem chave de API (todas gratuitas) e 15 são datasets locais que só carregam quando ativados. As contagens saem do código com `scripts/contagens.py`.
+São 69 features ligadas, com 521 tools, 126 resources e 97 prompts, mais 5 meta-tools no servidor raiz. Quatro features exigem chave de API (todas gratuitas) e 15 são datasets locais que só carregam quando ativados. As contagens saem do código com `scripts/contagens.py`.
 
 ## O que o servidor faz
 
-- Expõe 524 tools em 69 features. A lista completa está em [Fontes de dados](#fontes-de-dados).
+- Expõe 521 tools em 69 features. A lista completa está em [Fontes de dados](#fontes-de-dados).
 - Baixa datasets grandes para um DuckDB local e responde com SQL: SIAPA (cerca de 813 mil imóveis da União), TSE de 2014 a 2024 (candidatos, bens, votação, redes sociais, FEFC), preços de combustíveis da ANP, Censo Escolar e ENEM do INEP, segurança pública do ISP-RJ, fundos da CVM, aeronaves, voos, pontualidade e tarifas da ANAC. Cada dataset só é ativado se estiver em `MCP_BRASIL_DATASETS`.
 - `planejar_consulta` monta um plano que combina várias APIs, por exemplo gastos de um deputado com as votações e proposições dele. Ela e `recomendar_tools` usam a API da Anthropic e precisam do extra `mcp-brasil[llm]` e de `ANTHROPIC_API_KEY`.
 - `executar_lote` roda várias consultas em paralelo numa chamada só.
-- Por padrão, a busca BM25 mostra ao cliente só as tools relevantes para a pergunta, em vez das 524.
+- Por padrão, a busca BM25 mostra ao cliente só as tools relevantes para a pergunta, em vez das 521.
 - `MCP_BRASIL_FEATURES` e `MCP_BRASIL_FEATURES_DISABLED` escolhem quais features o servidor carrega. Veja [Configuração](#configuração).
 
 ## O que mudou na 0.15.0
@@ -208,7 +208,7 @@ Contagens geradas do código na 0.15.0. A coluna Status fica vazia quando a font
 | Feature | Fonte | Tools | Status |
 |---------|-------|:-----:|--------|
 | `datajud` | DataJud/CNJ: processos judiciais, movimentações | 12 |  |
-| `jurisprudencia` | STF, STJ e TST: acórdãos, súmulas, decisões | 6 | instável ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)) |
+| `jurisprudencia` | STF e TST: acórdãos, súmulas, repercussão geral, informativos | 5 | STJ indisponível ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)) |
 
 ### Eleitoral
 
@@ -270,7 +270,7 @@ Contagens geradas do código na 0.15.0. A coluna Status fica vazia quando a font
 
 | Feature | Fonte | Tools | Status |
 |---------|-------|:-----:|--------|
-| `compras` | PNCP e ComprasNet/SIASG: licitações, contratos, pregões, CATMAT | 29 |  |
+| `compras` | PNCP e ComprasNet/SIASG: licitações, contratos, pregões, CATMAT | 28 |  |
 | `transferegov` | TransfereGov: emendas parlamentares PIX | 5 |  |
 
 ### Mercado financeiro e notícias
@@ -287,7 +287,7 @@ Contagens geradas do código na 0.15.0. A coluna Status fica vazia quando a font
 | `brasilapi` | BrasilAPI: CEP, CNPJ, DDD, bancos, câmbio, FIPE, PIX | 16 |  |
 | `encontracep` | Encontra CEP: CEP com coordenadas, código IBGE, endereços do Censo 2022 e escolas e unidades de saúde próximas | 1 |  |
 | `dados_gov_br` | Portal de Dados Abertos (dados.gov.br): datasets, organizações, temas, tags e reusos (exige chave) | 11 |  |
-| `diario_oficial` | Querido Diário e DOU: diários oficiais de mais de 5.000 cidades e da União | 11 | instável ([#22](https://github.com/Mcp-Brasil/mcp-brasil/issues/22)) |
+| `diario_oficial` | Querido Diário e DOU: diários oficiais de mais de 5.000 cidades e da União | 10 |  |
 | `tabua_mares` | Tábua de Marés: previsão de marés para portos do litoral | 7 |  |
 
 ### Fontes desligadas e instáveis
@@ -300,9 +300,8 @@ Uma feature **desligada** está com `enabled=False` porque a fonte saiu do ar. A
 
 Uma feature **instável** está ligada, mas a fonte responde mal ou só em parte.
 
-- `jurisprudencia`: os três tribunais estão atrás de WAF e as buscas voltam vazias ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)).
+- `jurisprudencia`: STF e TST funcionam; o STJ está indisponível porque a busca do SCON fica atrás de um desafio do Cloudflare ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)).
 - `ana`: o Hidroweb passou a exigir token e o SAR virou HTML ([#37](https://github.com/Mcp-Brasil/mcp-brasil/issues/37)).
-- `diario_oficial`: a busca do DOU está fora do ar ([#22](https://github.com/Mcp-Brasil/mcp-brasil/issues/22)). O Querido Diário funciona.
 - `opendatasus`: a API CKAN foi removida, o host redireciona para `dadosabertos.saude.gov.br` e as tools avisam.
 - `imunizacao`: as consultas ao CKAN do OpenDataSUS degradam com aviso.
 - `anvisa`: o Cloudflare da ANVISA bloqueia até IP residencial brasileiro.
@@ -516,16 +515,6 @@ Antes de operar o servidor, principalmente em uso comercial, com volume alto, em
 - Dados retornados pelas APIs: licenças variadas, listadas em [SOURCES.md](SOURCES.md)
 - Uso do servidor: sujeito à [Política de Uso Aceitável](ACCEPTABLE_USE.md)
 - Atribuições e avisos: [NOTICE](NOTICE)
-
-## Star history
-
-<a href="https://www.star-history.com/?repos=Mcp-Brasil%2Fmcp-brasil&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Mcp-Brasil/mcp-brasil&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Mcp-Brasil/mcp-brasil&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Mcp-Brasil/mcp-brasil&type=date&legend=top-left" />
- </picture>
-</a>
 
 ---
 
