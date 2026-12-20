@@ -19,6 +19,40 @@ from . import client
 from .constants import MODALIDADES
 
 
+def _nota_filtro(texto: str, examinados: int | None, total_fonte: int | None, pagina: int) -> str:
+    """Rodapé do filtro local: deixa claro que só a página atual foi examinada."""
+    nota = f"*Filtrado localmente por '{texto}'"
+    if examinados is not None and total_fonte is not None:
+        nota += f" entre {examinados} de {total_fonte} registros do período"
+        if examinados < total_fonte:
+            nota += f"; use pagina={pagina + 1} para examinar os próximos"
+    return nota + ".*"
+
+
+def _filtro_vazio(
+    texto: str | None, examinados: int | None, total_fonte: int | None, pagina: int
+) -> str:
+    """Complemento da mensagem de "nenhum resultado" quando há filtro local.
+
+    A API do PNCP não tem busca textual: o filtro olha só a página baixada, então
+    "nada encontrado" precisa dizer quanto foi examinado e como seguir.
+    """
+    if not texto:
+        return ""
+    if examinados is None or total_fonte is None:
+        return f" contendo '{texto}'"
+    texto_base = (
+        f" contendo '{texto}' entre os {examinados} registros examinados"
+        f" (página {pagina}, de {total_fonte} no período)"
+    )
+    if examinados < total_fonte:
+        texto_base += (
+            f". A API do PNCP não tem busca textual: use pagina={pagina + 1}"
+            " para examinar os próximos ou restrinja o período, a UF ou o órgão"
+        )
+    return texto_base
+
+
 async def buscar_contratacoes(
     data_inicial: str,
     data_final: str,
@@ -78,7 +112,7 @@ async def buscar_contratacoes(
     await ctx.info(f"{resultado.total} contratações encontradas")
 
     if not resultado.contratacoes:
-        filtro = f" contendo '{texto}'" if texto else ""
+        filtro = _filtro_vazio(texto, resultado.examinados, resultado.total_fonte, pagina)
         return (
             f"Nenhuma contratação encontrada para {mod_nome} "
             f"entre {data_inicial} e {data_final}{filtro}."
@@ -105,8 +139,8 @@ async def buscar_contratacoes(
         lines.append("")
 
     if texto:
-        lines.append(f"*Filtrado localmente por '{texto}'.*")
-    if resultado.total > len(resultado.contratacoes):
+        lines.append(_nota_filtro(texto, resultado.examinados, resultado.total_fonte, pagina))
+    elif resultado.total > len(resultado.contratacoes):
         lines.append(f"*Use pagina={pagina + 1} para mais resultados.*")
     return "\n".join(lines)
 
@@ -155,7 +189,7 @@ async def buscar_contratos(
     await ctx.info(f"{resultado.total} contratos encontrados")
 
     if not resultado.contratos:
-        filtro = f" contendo '{texto}'" if texto else ""
+        filtro = _filtro_vazio(texto, resultado.examinados, resultado.total_fonte, pagina)
         return f"Nenhum contrato encontrado entre {data_inicial} e {data_final}{filtro}."
 
     lines = [f"**Total:** {resultado.total} contratos\n"]
@@ -170,14 +204,14 @@ async def buscar_contratos(
                 f"**Contrato nº:** {c.numero_contrato or 'N/A'}",
                 f"**Valor:** {valor}",
                 f"**Vigência:** {c.vigencia_inicio or 'N/A'} a {c.vigencia_fim or 'N/A'}",
-                f"**Situação:** {c.situacao or 'N/A'}",
+                *([f"**Situação:** {c.situacao}"] if c.situacao else []),
                 "",
             ]
         )
 
     if texto:
-        lines.append(f"*Filtrado localmente por '{texto}'.*")
-    if resultado.total > len(resultado.contratos):
+        lines.append(_nota_filtro(texto, resultado.examinados, resultado.total_fonte, pagina))
+    elif resultado.total > len(resultado.contratos):
         lines.append(f"*Use pagina={pagina + 1} para mais resultados.*")
     return "\n".join(lines)
 
@@ -228,7 +262,7 @@ async def buscar_atas(
     await ctx.info(f"{resultado.total} atas encontradas")
 
     if not resultado.atas:
-        filtro = f" contendo '{texto}'" if texto else ""
+        filtro = _filtro_vazio(texto, resultado.examinados, resultado.total_fonte, pagina)
         return (
             f"Nenhuma ata de registro de preço encontrada "
             f"entre {data_inicial} e {data_final}{filtro}."
@@ -236,59 +270,28 @@ async def buscar_atas(
 
     lines = [f"**Total:** {resultado.total} atas\n"]
     for i, a in enumerate(resultado.atas, 1):
-        valor = format_brl(a.valor_total) if a.valor_total else "N/A"
         lines.extend(
             [
                 f"### {i}. {a.objeto or 'Sem descrição'}",
-                f"**Órgão:** {a.orgao_nome or 'N/A'}",
-                f"**Fornecedor:** {a.fornecedor_nome or 'N/A'} ({a.fornecedor_cnpj or 'N/A'})",
+                f"**Órgão:** {a.orgao_nome or 'N/A'} ({a.orgao_cnpj or 'N/A'})",
                 f"**Ata nº:** {a.numero_ata or 'N/A'}",
-                f"**Valor total:** {valor}",
                 f"**Vigência:** {a.vigencia_inicio or 'N/A'} a {a.vigencia_fim or 'N/A'}",
                 f"**Situação:** {a.situacao or 'N/A'}",
-                "",
             ]
         )
+        # A API atual de atas não traz fornecedor nem valor; só mostra se vier.
+        if a.fornecedor_nome or a.fornecedor_cnpj:
+            lines.append(
+                f"**Fornecedor:** {a.fornecedor_nome or 'N/A'} ({a.fornecedor_cnpj or 'N/A'})"
+            )
+        if a.valor_total:
+            lines.append(f"**Valor total:** {format_brl(a.valor_total)}")
+        lines.append("")
 
     if texto:
-        lines.append(f"*Filtrado localmente por '{texto}'.*")
-    if resultado.total > len(resultado.atas):
+        lines.append(_nota_filtro(texto, resultado.examinados, resultado.total_fonte, pagina))
+    elif resultado.total > len(resultado.atas):
         lines.append(f"*Use pagina={pagina + 1} para mais resultados.*")
-    return "\n".join(lines)
-
-
-async def consultar_fornecedor(cnpj: str, ctx: Context) -> str:
-    """Consulta informações de um fornecedor de contratações públicas pelo CNPJ.
-
-    Retorna dados cadastrais do fornecedor no PNCP (Portal Nacional de
-    Contratações Públicas).
-
-    Args:
-        cnpj: CNPJ do fornecedor (com ou sem formatação).
-
-    Returns:
-        Dados do fornecedor encontrado.
-    """
-    await ctx.info(f"Consultando fornecedor CNPJ {cnpj}...")
-    resultado = await client.consultar_fornecedor(cnpj=cnpj)
-    await ctx.info(f"{resultado.total} fornecedor(es) encontrado(s)")
-
-    if not resultado.fornecedores:
-        return f"Nenhum fornecedor encontrado com CNPJ {cnpj}."
-
-    lines: list[str] = []
-    for f in resultado.fornecedores:
-        lines.extend(
-            [
-                f"**{f.razao_social or 'N/A'}**",
-                f"**CNPJ:** {f.cnpj or 'N/A'}",
-                f"**Nome fantasia:** {f.nome_fantasia or 'N/A'}",
-                f"**Local:** {f.municipio or 'N/A'}/{f.uf or 'N/A'}",
-                f"**Porte:** {f.porte or 'N/A'}",
-                f"**Abertura:** {f.data_abertura or 'N/A'}",
-                "",
-            ]
-        )
     return "\n".join(lines)
 
 
@@ -327,8 +330,10 @@ async def consultar_orgao(
         f"## {o.razao_social or 'N/A'}",
         f"**CNPJ:** {o.cnpj or 'N/A'}",
         f"**Esfera:** {o.esfera or 'N/A'} | **Poder:** {o.poder or 'N/A'}",
-        f"**Local:** {o.municipio or 'N/A'}/{o.uf or 'N/A'}",
     ]
+    # O cadastro de órgãos do PNCP não traz município/UF; só mostra se vier.
+    if o.municipio or o.uf:
+        lines.append(f"**Local:** {o.municipio or 'N/A'}/{o.uf or 'N/A'}")
     return "\n".join(lines)
 
 
@@ -376,7 +381,7 @@ async def buscar_contratacoes_abertas(
     await ctx.info(f"{resultado.total} contratações com propostas abertas")
 
     if not resultado.contratacoes:
-        filtro = f" contendo '{texto}'" if texto else ""
+        filtro = _filtro_vazio(texto, resultado.examinados, resultado.total_fonte, pagina)
         return f"Nenhuma contratação com proposta aberta encontrada até {data_final}{filtro}."
 
     lines = [f"**Total:** {resultado.total} contratações com propostas abertas\n"]
@@ -399,8 +404,8 @@ async def buscar_contratacoes_abertas(
         lines.append("")
 
     if texto:
-        lines.append(f"*Filtrado localmente por '{texto}'.*")
-    if resultado.total > len(resultado.contratacoes):
+        lines.append(_nota_filtro(texto, resultado.examinados, resultado.total_fonte, pagina))
+    elif resultado.total > len(resultado.contratacoes):
         lines.append(f"*Use pagina={pagina + 1} para mais resultados.*")
     return "\n".join(lines)
 
@@ -456,7 +461,7 @@ async def buscar_contratacoes_atualizadas(
     await ctx.info(f"{resultado.total} contratações atualizadas")
 
     if not resultado.contratacoes:
-        filtro = f" contendo '{texto}'" if texto else ""
+        filtro = _filtro_vazio(texto, resultado.examinados, resultado.total_fonte, pagina)
         return (
             f"Nenhuma contratação atualizada para {mod_nome} "
             f"entre {data_inicial} e {data_final}{filtro}."
@@ -483,8 +488,8 @@ async def buscar_contratacoes_atualizadas(
         lines.append("")
 
     if texto:
-        lines.append(f"*Filtrado localmente por '{texto}'.*")
-    if resultado.total > len(resultado.contratacoes):
+        lines.append(_nota_filtro(texto, resultado.examinados, resultado.total_fonte, pagina))
+    elif resultado.total > len(resultado.contratacoes):
         lines.append(f"*Use pagina={pagina + 1} para mais resultados.*")
     return "\n".join(lines)
 
@@ -529,7 +534,7 @@ async def buscar_contratos_atualizados(
     await ctx.info(f"{resultado.total} contratos atualizados")
 
     if not resultado.contratos:
-        filtro = f" contendo '{texto}'" if texto else ""
+        filtro = _filtro_vazio(texto, resultado.examinados, resultado.total_fonte, pagina)
         return (
             f"Nenhum contrato atualizado encontrado entre {data_inicial} e {data_final}{filtro}."
         )
@@ -546,14 +551,14 @@ async def buscar_contratos_atualizados(
                 f"**Contrato nº:** {c.numero_contrato or 'N/A'}",
                 f"**Valor:** {valor}",
                 f"**Vigência:** {c.vigencia_inicio or 'N/A'} a {c.vigencia_fim or 'N/A'}",
-                f"**Situação:** {c.situacao or 'N/A'}",
+                *([f"**Situação:** {c.situacao}"] if c.situacao else []),
                 "",
             ]
         )
 
     if texto:
-        lines.append(f"*Filtrado localmente por '{texto}'.*")
-    if resultado.total > len(resultado.contratos):
+        lines.append(_nota_filtro(texto, resultado.examinados, resultado.total_fonte, pagina))
+    elif resultado.total > len(resultado.contratos):
         lines.append(f"*Use pagina={pagina + 1} para mais resultados.*")
     return "\n".join(lines)
 
@@ -635,6 +640,8 @@ async def consultar_contratacao_detalhe(
     """
     await ctx.info(f"Consultando contratação {cnpj}/{ano}/{sequencial}...")
     c = await client.consultar_contratacao_detalhe(cnpj=cnpj, ano=ano, sequencial=sequencial)
+    if c is None:
+        return f"Contratação {cnpj}/{ano}/{sequencial} não encontrada no PNCP."
 
     modalidade_desc = MODALIDADES.get(c.modalidade_id or 0, c.modalidade_nome or "N/A")
     valor_est = format_brl(c.valor_estimado) if c.valor_estimado else "N/A"

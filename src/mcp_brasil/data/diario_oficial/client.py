@@ -5,6 +5,10 @@ Endpoints:
     - /gazettes/{territory_id}?...       → buscar_diarios (município único)
     - /cities?city_name=...              → buscar_cidades
     - /cities                            → listar_cidades
+
+Failures (HTTP error, timeout, invalid JSON) raise ``HttpClientError`` with a
+message naming the source. Empty results only when the API answered 200 with
+an empty list (issue #62).
 """
 
 from __future__ import annotations
@@ -23,6 +27,19 @@ from .schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def _get(url: str, params: dict[str, str] | None = None) -> Any:
+    """GET on Querido Diário, re-raising failures with a clear message."""
+    try:
+        return await http_get(url, params=params)
+    except HttpClientError as exc:
+        logger.warning("Querido Diário API error (%s): %s", url, exc)
+        raise HttpClientError(
+            f"Querido Diário (api.queridodiario.org.br) indisponível: {exc}. "
+            "Isso é falha da fonte, não ausência de diários.",
+            status_code=exc.status_code,
+        ) from exc
 
 
 async def buscar_diarios(
@@ -65,11 +82,7 @@ async def buscar_diarios(
     if sort_by != "relevance":
         params["sort_by"] = sort_by
 
-    try:
-        data: dict[str, Any] = await http_get(GAZETTES_URL, params=params)
-    except HttpClientError as exc:
-        logger.warning("Querido Diário API error for '%s': %s", querystring, exc)
-        return DiarioResultado(total_gazettes=0, gazettes=[])
+    data = await _get(GAZETTES_URL, params=params)
 
     if not data or not isinstance(data, dict):
         return DiarioResultado(total_gazettes=0, gazettes=[])
@@ -93,11 +106,7 @@ def _extract_cities(data: Any) -> list[dict[str, Any]]:
 
 async def buscar_cidades(nome_cidade: str) -> list[CidadeQueridoDiario]:
     """Search cities available in Querido Diário by name."""
-    try:
-        data = await http_get(CITIES_URL, params={"city_name": nome_cidade})
-    except (HttpClientError, Exception) as exc:
-        logger.warning("Querido Diário API error searching cities '%s': %s", nome_cidade, exc)
-        return []
+    data = await _get(CITIES_URL, params={"city_name": nome_cidade})
 
     items = _extract_cities(data)
     return [CidadeQueridoDiario(**c) for c in items]
@@ -105,11 +114,7 @@ async def buscar_cidades(nome_cidade: str) -> list[CidadeQueridoDiario]:
 
 async def listar_cidades() -> list[CidadeQueridoDiario]:
     """List all cities available in Querido Diário."""
-    try:
-        data = await http_get(CITIES_URL)
-    except (HttpClientError, Exception) as exc:
-        logger.warning("Querido Diário API error listing cities: %s", exc)
-        return []
+    data = await _get(CITIES_URL)
 
     items = _extract_cities(data)
     return [CidadeQueridoDiario(**c) for c in items]

@@ -36,7 +36,6 @@ class TestToolsRegistered:
                 "listar_diarios_recentes",
                 # Federal (DOU)
                 "dou_buscar",
-                "dou_ler_publicacao",
                 "dou_edicao_do_dia",
                 "dou_buscar_por_orgao",
                 "dou_buscar_avancado",
@@ -122,10 +121,9 @@ class TestToolExecution:
             total=1,
             publicacoes=[
                 PublicacaoDOU(
-                    titulo="Decreto nº 999",
-                    orgao="Presidência da República",
-                    data_publicacao="2024-01-15",
-                    resumo="Regulamenta lei X",
+                    titulo="Diário Oficial da União - Seção 1 Edição nr 10 de 15/01/2024 - Pág. 1",
+                    data_publicacao="15/01/2024",
+                    resumo="Decreto nº 999, da Presidência da República. Regulamenta lei X",
                 ),
             ],
         )
@@ -136,7 +134,7 @@ class TestToolExecution:
         ):
             async with Client(mcp) as c:
                 result = await c.call_tool("dou_buscar", {"termo": "decreto"})
-                assert "Decreto nº 999" in result.data
+                assert "Edição nr 10 de 15/01/2024" in result.data
                 assert "Presidência" in result.data
 
     @pytest.mark.asyncio

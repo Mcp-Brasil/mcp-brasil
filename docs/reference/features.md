@@ -257,18 +257,23 @@ Processos judiciais de todos os tribunais brasileiros, movimentacoes, busca avan
 
 ---
 
-### `jurisprudencia` — STF, STJ, TST (6 tools)
+### `jurisprudencia` — STF e TST (5 tools)
 
-Decisoes dos tribunais superiores, sumulas, repercussao geral, informativos.
+Decisoes dos tribunais superiores, sumulas, repercussao geral, informativos. STF via
+`jurisprudencia.stf.jus.br/api/search` e TST via `jurisprudencia-backend.tst.jus.br`.
 
 | Tool | Descricao |
 |------|-----------|
-| `jurisprudencia_buscar_jurisprudencia_stf` | Decisoes do STF |
-| `jurisprudencia_buscar_jurisprudencia_stj` | Decisoes do STJ |
-| `jurisprudencia_buscar_jurisprudencia_tst` | Decisoes trabalhistas do TST |
-| `jurisprudencia_buscar_sumulas` | Sumulas de todos os tribunais |
+| `jurisprudencia_buscar_jurisprudencia_stf` | Acordaos e decisoes do STF |
+| `jurisprudencia_buscar_jurisprudencia_tst` | Acordaos do TST |
+| `jurisprudencia_buscar_sumulas` | Sumulas do STF (vinculantes e comuns) |
 | `jurisprudencia_buscar_repercussao_geral` | Temas de repercussao geral (STF) |
-| `jurisprudencia_buscar_informativos` | Boletins informativos dos tribunais |
+| `jurisprudencia_buscar_informativos` | Informativos do STF e acordaos do TST por tema |
+
+O STJ esta indisponivel: a busca do SCON responde com desafio do Cloudflare e os dados
+abertos do tribunal so tem arquivos mensais, sem busca
+([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)). Falha de qualquer tribunal
+volta como erro, nao como lista vazia.
 
 **Chave:** Nenhuma
 
@@ -518,7 +523,7 @@ Departamento Nacional de Auditoria do SUS — atividades de auditoria, relatorio
 
 ## Compras Publicas
 
-### `compras/pncp` — PNCP (14 tools)
+### `compras/pncp` — PNCP (13 tools)
 
 Portal Nacional de Contratacoes Publicas (Lei 14.133/2021).
 
@@ -527,7 +532,6 @@ Portal Nacional de Contratacoes Publicas (Lei 14.133/2021).
 | `compras_pncp_buscar_contratacoes` | Contratacoes por texto, CNPJ, data |
 | `compras_pncp_buscar_contratos` | Contratos por texto, CNPJ do fornecedor |
 | `compras_pncp_buscar_atas` | Atas de registro de preco |
-| `compras_pncp_consultar_fornecedor` | Dados do fornecedor por CNPJ |
 | `compras_pncp_consultar_orgao` | Orgaos contratantes |
 | `compras_pncp_buscar_contratacoes_abertas` | Licitacoes com prazo de proposta aberto |
 | `compras_pncp_buscar_contratacoes_atualizadas` | Contratacoes atualizadas por periodo |
@@ -538,6 +542,9 @@ Portal Nacional de Contratacoes Publicas (Lei 14.133/2021).
 | `compras_pncp_buscar_pca_atualizacao` | PCAs atualizados por periodo |
 | `compras_pncp_buscar_pca_usuario` | Itens de PCA por usuario responsavel |
 | `compras_pncp_buscar_instrumentos_cobranca` | Instrumentos de cobranca (notas fiscais) |
+
+A API de consulta do PNCP nao tem endpoint de fornecedores; para o cadastro de um
+fornecedor use `compras_dadosabertos_consultar_fornecedor`.
 
 **Chave:** Nenhuma
 
@@ -683,7 +690,7 @@ Catalogo central de datasets abertos do governo federal (dados.gov.br).
 
 ---
 
-### `diario_oficial` — Querido Diario + DOU (11 tools)
+### `diario_oficial` — Querido Diario + DOU (10 tools)
 
 Diarios oficiais de 5.000+ municipios (Querido Diario) e Diario Oficial da Uniao (DOU federal).
 
@@ -698,15 +705,19 @@ Diarios oficiais de 5.000+ municipios (Querido Diario) e Diario Oficial da Uniao
 | `diario_oficial_listar_diarios_recentes` | Publicacoes recentes de um municipio |
 | `diario_oficial_buscar_diario_unificado` | Busca unificada (municipios + DOU federal) |
 
-**DOU — Diario Oficial da Uniao (5):**
+**DOU — Diario Oficial da Uniao (4):**
+
+Fonte: portal de pesquisa da Imprensa Nacional (`pesquisa.in.gov.br`), que indexa
+as paginas das edicoes. Cada resultado e uma pagina do DOU com um trecho e o link
+da pagina. O `www.in.gov.br` (busca e leitura por ato) redireciona para a home da
+Imprensa Nacional desde dez/2026, por isso nao ha mais leitura do ato isolado.
 
 | Tool | Descricao |
 |------|-----------|
-| `diario_oficial_dou_buscar` | Busca publicacoes no DOU por termo, secao, periodo |
-| `diario_oficial_dou_ler_publicacao` | Le conteudo completo de uma publicacao do DOU |
-| `diario_oficial_dou_edicao_do_dia` | Publicacoes de uma edicao do DOU por data e secao |
-| `diario_oficial_dou_buscar_por_orgao` | Publicacoes de um orgao especifico no DOU |
-| `diario_oficial_dou_buscar_avancado` | Busca avancada com todos os filtros combinados |
+| `diario_oficial_dou_buscar` | Busca texto nas paginas do DOU por termo, secao e periodo |
+| `diario_oficial_dou_edicao_do_dia` | Edicoes (secoes e extras) publicadas numa data, com paginas e links |
+| `diario_oficial_dou_buscar_por_orgao` | Paginas do DOU que citam um orgao |
+| `diario_oficial_dou_buscar_avancado` | Busca com termo, orgao, tipo de ato e intervalo de datas |
 
 **Chave:** Nenhuma
 

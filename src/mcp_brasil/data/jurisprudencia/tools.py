@@ -3,12 +3,31 @@
 Rules (ADR-001):
     - tools.py NEVER makes HTTP directly — delegates to client.py
     - Returns formatted strings for LLM consumption
+
+Source failures raise ``HttpClientError`` from the client and reach the caller
+as a tool error. "Nenhum ... encontrado" is only returned when the court
+answered and the result list was empty (issues #26 and #62).
+
+A busca no STJ não é exposta: o SCON bloqueia clientes automatizados
+(ver ``constants.STJ_INDISPONIVEL``).
 """
 
 from __future__ import annotations
 
+from mcp_brasil.exceptions import HttpClientError
+
 from . import client
-from .constants import DEFAULT_PAGE_SIZE
+from .constants import DEFAULT_PAGE_SIZE, STJ_INDISPONIVEL
+from .schemas import Jurisprudencia
+
+
+def _identificacao(r: Jurisprudencia) -> str:
+    """Classe + número, sem repetir a classe quando o número já a traz ("HC 123")."""
+    numero = (r.numero_processo or "").strip()
+    classe = (r.classe or "").strip()
+    if classe and not numero.startswith(classe):
+        return f"{classe} {numero}".strip()
+    return numero or classe
 
 
 def _format_ementa(ementa: str | None, max_len: int = 300) -> str:
@@ -48,49 +67,7 @@ async def buscar_jurisprudencia_stf(
 
     lines = [f"**Jurisprudência STF** — '{query}' (página {pagina}):\n"]
     for i, r in enumerate(resultados, 1):
-        lines.append(f"**{i}. {r.classe or ''} {r.numero_processo or ''}**")
-        lines.append(f"   Relator: {r.relator or '—'}")
-        lines.append(f"   Julgamento: {r.data_julgamento or '—'}")
-        lines.append(f"   Órgão: {r.orgao_julgador or '—'}")
-        lines.append(f"   Ementa: {_format_ementa(r.ementa)}")
-        if r.url:
-            lines.append(f"   Link: {r.url}")
-        lines.append("")
-
-    if len(resultados) >= tamanho:
-        lines.append(f"> Use `pagina={pagina + 1}` para ver mais resultados.")
-
-    return "\n".join(lines)
-
-
-async def buscar_jurisprudencia_stj(
-    query: str,
-    pagina: int = 1,
-    tamanho: int = DEFAULT_PAGE_SIZE,
-) -> str:
-    """Busca jurisprudência no Superior Tribunal de Justiça (STJ).
-
-    Pesquisa acórdãos do STJ via sistema SCON.
-    Suporta operadores: e, ou, não, mesmo, com, PROX(N), ADJ(N),
-    aspas para expressão exata, $ para curinga.
-
-    Exemplos: "consumidor e dano moral", "recurso especial e FGTS".
-
-    Args:
-        query: Termos de busca (suporta operadores lógicos).
-        pagina: Página de resultados (default: 1).
-        tamanho: Resultados por página (default: 10).
-
-    Returns:
-        Lista de acórdãos com ementa, relator e data.
-    """
-    resultados = await client.buscar_stj(query, pagina, tamanho)
-    if not resultados:
-        return f"Nenhum acórdão do STJ encontrado para '{query}'."
-
-    lines = [f"**Jurisprudência STJ** — '{query}' (página {pagina}):\n"]
-    for i, r in enumerate(resultados, 1):
-        lines.append(f"**{i}. {r.classe or ''} {r.numero_processo or ''}**")
+        lines.append(f"**{i}. {_identificacao(r)}**")
         lines.append(f"   Relator: {r.relator or '—'}")
         lines.append(f"   Julgamento: {r.data_julgamento or '—'}")
         lines.append(f"   Órgão: {r.orgao_julgador or '—'}")
@@ -112,8 +89,9 @@ async def buscar_jurisprudencia_tst(
 ) -> str:
     """Busca jurisprudência no Tribunal Superior do Trabalho (TST).
 
-    Pesquisa acórdãos do TST por ementa ou termos trabalhistas.
-    Suporta aspas para expressão exata.
+    Pesquisa acórdãos do TST por ementa ou termos trabalhistas. Todos os
+    termos precisam aparecer; a consulta inteira entre aspas busca a
+    expressão exata.
 
     Exemplos: "horas extras", "dano moral trabalhista", "FGTS".
 
@@ -131,7 +109,7 @@ async def buscar_jurisprudencia_tst(
 
     lines = [f"**Jurisprudência TST** — '{query}' (página {pagina}):\n"]
     for i, r in enumerate(resultados, 1):
-        lines.append(f"**{i}. {r.classe or ''} {r.numero_processo or ''}**")
+        lines.append(f"**{i}. {_identificacao(r)}**")
         lines.append(f"   Relator: {r.relator or '—'}")
         lines.append(f"   Julgamento: {r.data_julgamento or '—'}")
         lines.append(f"   Órgão: {r.orgao_julgador or '—'}")
@@ -152,11 +130,12 @@ async def buscar_sumulas(
 ) -> str:
     """Busca súmulas dos tribunais superiores.
 
-    Pesquisa súmulas do STF (incluindo vinculantes).
+    Pesquisa súmulas do STF (incluindo vinculantes). Sem filtro, lista as
+    mais recentes.
 
     Args:
         tribunal: Tribunal (stf). Default: stf.
-        query: Filtro por texto da súmula (opcional).
+        query: Filtro por texto da súmula (opcional), ex.: "prisão", "vinculante".
 
     Returns:
         Lista de súmulas com número e enunciado.
@@ -190,7 +169,8 @@ async def buscar_repercussao_geral(
     """Busca temas de repercussão geral do STF.
 
     Repercussão geral são temas que o STF reconhece como relevantes
-    e cuja decisão se aplica a todos os processos similares.
+    e cuja decisão se aplica a todos os processos similares. Traz os temas
+    com tese fixada, do mais recente para o mais antigo.
 
     Args:
         query: Busca por texto no tema (opcional).
@@ -228,36 +208,44 @@ async def buscar_informativos(
     """Busca informativos de jurisprudência dos tribunais superiores.
 
     Informativos são resumos periódicos das decisões mais relevantes.
-    Atualmente busca via acórdãos com filtro por informativo.
+    No STF, pesquisa a base de informativos (sem termo, traz os mais recentes).
+    No TST, pesquisa os acórdãos pelo termo informado.
+    O STJ está indisponível (o SCON bloqueia clientes automatizados).
 
     Args:
-        tribunal: Tribunal (stf, stj, tst). Default: stf.
-        query: Termos de busca (opcional).
+        tribunal: Tribunal (stf, tst). Default: stf.
+        query: Termos de busca (opcional no STF, obrigatório no TST).
 
     Returns:
         Lista de decisões relevantes dos informativos.
     """
-    search = query or "informativo"
     tribunal_lower = tribunal.lower()
 
     if tribunal_lower == "stf":
-        resultados = await client.buscar_stf(search)
-    elif tribunal_lower == "stj":
-        resultados = await client.buscar_stj(search)
+        resultados = await client.buscar_informativos_stf(query)
     elif tribunal_lower == "tst":
-        resultados = await client.buscar_tst(search)
+        if not query:
+            return "Informe `query` para buscar no TST (ex.: 'horas extras')."
+        resultados = await client.buscar_tst(query)
+    elif tribunal_lower == "stj":
+        raise HttpClientError(STJ_INDISPONIVEL)
     else:
-        return f"Tribunal '{tribunal}' não suportado. Use: stf, stj ou tst."
+        return f"Tribunal '{tribunal}' não suportado. Use: stf ou tst."
 
     if not resultados:
-        return f"Nenhum informativo encontrado no {tribunal.upper()}."
+        alvo = f" para '{query}'" if query else ""
+        return f"Nenhum informativo encontrado no {tribunal.upper()}{alvo}."
 
     lines = [f"**Informativos {tribunal.upper()}** ({len(resultados)} resultados):\n"]
     for i, r in enumerate(resultados, 1):
-        lines.append(f"**{i}. {r.classe or ''} {r.numero_processo or ''}**")
+        lines.append(f"**{i}. {_identificacao(r)}**")
+        if r.decisao and tribunal_lower == "stf":
+            lines.append(f"   {r.decisao}")
         lines.append(f"   Relator: {r.relator or '—'}")
         lines.append(f"   Julgamento: {r.data_julgamento or '—'}")
         lines.append(f"   Ementa: {_format_ementa(r.ementa)}")
+        if r.url:
+            lines.append(f"   Link: {r.url}")
         lines.append("")
 
     return "\n".join(lines)

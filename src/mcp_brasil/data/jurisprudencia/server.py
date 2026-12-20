@@ -10,7 +10,6 @@ from .resources import info_api, operadores_busca, tribunais_superiores
 from .tools import (
     buscar_informativos,
     buscar_jurisprudencia_stf,
-    buscar_jurisprudencia_stj,
     buscar_jurisprudencia_tst,
     buscar_repercussao_geral,
     buscar_sumulas,
@@ -18,9 +17,11 @@ from .tools import (
 
 mcp = FastMCP("mcp-brasil-jurisprudencia")
 
-# Tools (6)
+# Tools (5)
+# buscar_jurisprudencia_stj não é registrada: o SCON do STJ bloqueia clientes
+# automatizados com desafio do Cloudflare (HTTP 403, issue #26). Para religar,
+# ache uma fonte de busca viável e volte a registrar a tool.
 mcp.tool(buscar_jurisprudencia_stf, tags={"busca", "jurisprudencia", "stf"})
-mcp.tool(buscar_jurisprudencia_stj, tags={"busca", "jurisprudencia", "stj"})
 mcp.tool(buscar_jurisprudencia_tst, tags={"busca", "jurisprudencia", "tst", "trabalhista"})
 mcp.tool(buscar_sumulas, tags={"busca", "sumulas", "stf"})
 mcp.tool(buscar_repercussao_geral, tags={"busca", "repercussao-geral", "stf"})

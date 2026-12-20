@@ -35,7 +35,6 @@ from .tools_dou import (
     dou_buscar_avancado,
     dou_buscar_por_orgao,
     dou_edicao_do_dia,
-    dou_ler_publicacao,
 )
 
 mcp = FastMCP("mcp-brasil-diario-oficial")
@@ -49,7 +48,9 @@ mcp.tool(listar_diarios_recentes, tags={"listagem", "diarios-oficiais", "municip
 
 # Tools — DOU Federal (Imprensa Nacional)
 mcp.tool(dou_buscar, tags={"busca", "dou", "federal"})
-mcp.tool(dou_ler_publicacao, tags={"leitura", "dou", "federal"})
+# dou_ler_publicacao não é registrada: a leitura do ato (www.in.gov.br/web/dou/-/...)
+# redireciona para a home da Imprensa Nacional desde dez/2026 (issue #22). A busca
+# devolve o link da página da edição, que serve de leitura.
 mcp.tool(dou_edicao_do_dia, tags={"listagem", "dou", "federal"})
 mcp.tool(dou_buscar_por_orgao, tags={"busca", "dou", "orgao"})
 mcp.tool(dou_buscar_avancado, tags={"busca", "dou", "avancado"})
