@@ -156,7 +156,7 @@ Com o servidor conectado, pergunte em linguagem natural:
 
 ## Fontes de dados
 
-Contagens geradas do código na 0.15.0. A coluna Status fica vazia quando a fonte responde normalmente. Os motivos de cada status estão em [Fontes desligadas e instáveis](#fontes-desligadas-e-instáveis).
+Contagens geradas do código na 0.15.1. A coluna Status fica vazia quando a fonte responde normalmente. Os motivos de cada status estão em [Fontes desligadas e instáveis](#fontes-desligadas-e-instáveis).
 
 ### Economia e finanças
 

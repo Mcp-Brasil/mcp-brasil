@@ -2,6 +2,27 @@
 
 Todas as mudanças notáveis do mcp-brasil estão documentadas neste arquivo.
 
+## [0.15.1] - 2026-12-20
+
+Correções de fontes que voltavam vazias ou quebradas e o README novo.
+
+### ⚠️ Mudanças que exigem atenção
+
+- **Tools removidas** porque o endpoint de origem deixou de existir: `jurisprudencia_buscar_jurisprudencia_stj` (o SCON do STJ fica atrás de desafio do Cloudflare e o tribunal não tem API pública de busca), `diario_oficial_dou_ler_publicacao` (o portal de pesquisa do DOU devolve a página do jornal, não a matéria) e `compras_pncp_consultar_fornecedor` (`/v1/fornecedores` não existe na API do PNCP; use `compras_dadosabertos_consultar_fornecedor`). O total passa de 524 para 521 tools (#71).
+
+### Bug Fixes
+
+- **jurisprudencia:** STF e TST nas APIs que os portais usam hoje (`jurisprudencia.stf.jus.br/api/search` e `jurisprudencia-backend.tst.jus.br`); antes as buscas davam 404 e voltavam vazias. Súmulas, repercussão geral e informativos do STF voltam a funcionar (#26, #71)
+- **diario_oficial:** busca do DOU no portal de pesquisa da Imprensa Nacional (`pesquisa.in.gov.br`), com paginação, filtro por seção e edições do dia; o endpoint antigo dava 404 (#22, #71)
+- **ibge:** `buscar_cnae` aceita código de qualquer nível (divisão, grupo, classe, subclasse), com ou sem pontuação; antes falhava com `'list' object has no attribute 'get'` (#61, #71)
+- **compras:** PNCP no formato atual da API: fornecedor dos contratos, órgão e situação das atas, local das contratações, detalhe de contratação na rota nova (a antiga responde 301) e resposta 204 tratada como lista vazia. O filtro `texto` examina 50 registros por página e diz quantos examinou do total (#23, #71)
+- **falha de fonte vira erro:** `jurisprudencia`, `tse`, `diario_oficial` (Querido Diário e DOU) e `compras` (PNCP) deixam de responder "nenhum resultado" quando a API de origem falha; a mensagem diz que é falha da fonte. `HttpClientError` passa a carregar o status HTTP (#62, #71)
+
+### Documentação
+
+- README reescrito em texto direto, com chaves e configuração completas, coluna de status por feature e contagens geradas do código por `scripts/contagens.py`; sai o gráfico de star history (#70)
+- Docs trocam o `fastmcp run`, quebrado no fastmcp 4, pelo `mcp.run` em HTTP (#70)
+
 ## [0.15.0] - 2026-12-19
 
 Primeira versão publicada desde abril. Junta as features criadas logo depois da v0.14.0 (que nunca chegaram ao PyPI, como o `b3`, #38), as correções de agosto, a leva de PRs da comunidade de dezembro e a manutenção do #68.
