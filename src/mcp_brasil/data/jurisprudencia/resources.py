@@ -27,7 +27,10 @@ def info_api() -> str:
         "disponibilidade": {
             "STF": "acórdãos, súmulas, repercussão geral e informativos",
             "TST": "acórdãos",
-            "STJ": "indisponível: o SCON bloqueia clientes automatizados (Cloudflare)",
+            "STJ": (
+                "acórdãos dos meses mais recentes, via espelhos de acórdãos do Portal de "
+                "Dados Abertos do STJ (CC-BY); o SCON bloqueia clientes automatizados"
+            ),
         },
         "tipos_busca": [
             "Acórdãos (decisões colegiadas)",

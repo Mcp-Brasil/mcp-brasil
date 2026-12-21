@@ -140,9 +140,9 @@ class TestBuscarInformativos:
         assert "ADI 1234" in result
 
     @pytest.mark.asyncio
-    async def test_stj_is_unavailable_error(self) -> None:
-        with pytest.raises(HttpClientError, match="STJ está indisponível"):
-            await tools.buscar_informativos("stj", "dano moral")
+    async def test_stj_requires_query(self) -> None:
+        result = await tools.buscar_informativos("stj")
+        assert "Informe `query`" in result
 
     @pytest.mark.asyncio
     async def test_tst_requires_query(self) -> None:

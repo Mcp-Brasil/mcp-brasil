@@ -257,23 +257,27 @@ Processos judiciais de todos os tribunais brasileiros, movimentacoes, busca avan
 
 ---
 
-### `jurisprudencia` — STF e TST (5 tools)
+### `jurisprudencia` — STF, STJ e TST (6 tools)
 
 Decisoes dos tribunais superiores, sumulas, repercussao geral, informativos. STF via
-`jurisprudencia.stf.jus.br/api/search` e TST via `jurisprudencia-backend.tst.jus.br`.
+`jurisprudencia.stf.jus.br/api/search`, TST via `jurisprudencia-backend.tst.jus.br` e STJ via
+espelhos de acordaos do Portal de Dados Abertos do STJ (`dadosabertos.web.stj.jus.br`, CC-BY).
 
 | Tool | Descricao |
 |------|-----------|
 | `jurisprudencia_buscar_jurisprudencia_stf` | Acordaos e decisoes do STF |
+| `jurisprudencia_buscar_jurisprudencia_stj` | Acordaos do STJ dos meses mais recentes (filtro por orgao julgador) |
 | `jurisprudencia_buscar_jurisprudencia_tst` | Acordaos do TST |
 | `jurisprudencia_buscar_sumulas` | Sumulas do STF (vinculantes e comuns) |
 | `jurisprudencia_buscar_repercussao_geral` | Temas de repercussao geral (STF) |
-| `jurisprudencia_buscar_informativos` | Informativos do STF e acordaos do TST por tema |
+| `jurisprudencia_buscar_informativos` | Informativos do STF e acordaos do STJ e do TST por tema |
 
-O STJ esta indisponivel: a busca do SCON responde com desafio do Cloudflare e os dados
-abertos do tribunal so tem arquivos mensais, sem busca
-([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)). Falha de qualquer tribunal
-volta como erro, nao como lista vazia.
+O SCON do STJ responde com desafio do Cloudflare
+([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)). Os dados abertos do STJ
+publicam os espelhos de acordaos em um JSON por mes e por orgao julgador, sem busca no
+servidor: a tool baixa os `meses` mais recentes (1 a 6, ~11 MB por mes com gzip), guarda
+em cache e filtra localmente. Falha de qualquer tribunal volta como erro, nao como lista
+vazia; se so alguns orgaos do STJ falharem, a resposta avisa quais.
 
 **Chave:** Nenhuma
 

@@ -12,15 +12,15 @@ Servidor MCP para dados públicos brasileiros
 
 O mcp-brasil liga agentes de IA (Claude, GPT, Copilot e outros clientes MCP) a APIs e bases do governo brasileiro: economia, legislativo, transparência, judiciário, eleições, meio ambiente, saúde, educação, segurança pública, compras públicas, fiscal de estados e municípios, aviação e energia.
 
-São 69 features ligadas, com 521 tools, 126 resources e 97 prompts, mais 5 meta-tools no servidor raiz. Quatro features exigem chave de API (todas gratuitas) e 15 são datasets locais que só carregam quando ativados. As contagens saem do código com `scripts/contagens.py`.
+São 69 features ligadas, com 522 tools, 126 resources e 97 prompts, mais 5 meta-tools no servidor raiz. Quatro features exigem chave de API (todas gratuitas) e 15 são datasets locais que só carregam quando ativados. As contagens saem do código com `scripts/contagens.py`.
 
 ## O que o servidor faz
 
-- Expõe 521 tools em 69 features. A lista completa está em [Fontes de dados](#fontes-de-dados).
+- Expõe 522 tools em 69 features. A lista completa está em [Fontes de dados](#fontes-de-dados).
 - Baixa datasets grandes para um DuckDB local e responde com SQL: SIAPA (cerca de 813 mil imóveis da União), TSE de 2014 a 2026 (candidatos, bens, votação, redes sociais, FEFC), preços de combustíveis da ANP, Censo Escolar e ENEM do INEP, segurança pública do ISP-RJ, fundos da CVM, aeronaves, voos, pontualidade e tarifas da ANAC. Cada dataset só é ativado se estiver em `MCP_BRASIL_DATASETS`.
 - `planejar_consulta` monta um plano que combina várias APIs, por exemplo gastos de um deputado com as votações e proposições dele. Ela e `recomendar_tools` usam a API da Anthropic e precisam do extra `mcp-brasil[llm]` e de `ANTHROPIC_API_KEY`.
 - `executar_lote` roda várias consultas em paralelo numa chamada só.
-- Por padrão, a busca BM25 mostra ao cliente só as tools relevantes para a pergunta, em vez das 521.
+- Por padrão, a busca BM25 mostra ao cliente só as tools relevantes para a pergunta, em vez das 522.
 - `MCP_BRASIL_FEATURES` e `MCP_BRASIL_FEATURES_DISABLED` escolhem quais features o servidor carrega. Veja [Configuração](#configuração).
 
 ## O que mudou na 0.15.0
@@ -208,7 +208,7 @@ Contagens geradas do código na 0.15.2. A coluna Status fica vazia quando a font
 | Feature | Fonte | Tools | Status |
 |---------|-------|:-----:|--------|
 | `datajud` | DataJud/CNJ: processos judiciais, movimentações | 12 |  |
-| `jurisprudencia` | STF e TST: acórdãos, súmulas, repercussão geral, informativos | 5 | STJ indisponível ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)) |
+| `jurisprudencia` | STF, STJ e TST: acórdãos, súmulas, repercussão geral, informativos | 6 | STJ só nos meses mais recentes (dados abertos do STJ) |
 
 ### Eleitoral
 
@@ -300,7 +300,7 @@ Uma feature **desligada** está com `enabled=False` porque a fonte saiu do ar. A
 
 Uma feature **instável** está ligada, mas a fonte responde mal ou só em parte.
 
-- `jurisprudencia`: STF e TST funcionam; o STJ está indisponível porque a busca do SCON fica atrás de um desafio do Cloudflare ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)).
+- `jurisprudencia`: o SCON do STJ fica atrás de um desafio do Cloudflare ([#26](https://github.com/Mcp-Brasil/mcp-brasil/issues/26)). A busca no STJ usa os espelhos de acórdãos do Portal de Dados Abertos do STJ, publicados um arquivo por mês, e cobre só os últimos meses (até 6); acórdãos mais antigos ficam no SCON, pelo navegador.
 - `ana`: o Hidroweb passou a exigir token e o SAR virou HTML ([#37](https://github.com/Mcp-Brasil/mcp-brasil/issues/37)).
 - `opendatasus`: a API CKAN foi removida, o host redireciona para `dadosabertos.saude.gov.br` e as tools avisam.
 - `imunizacao`: as consultas ao CKAN do OpenDataSUS degradam com aviso.

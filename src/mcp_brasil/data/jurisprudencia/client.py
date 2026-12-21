@@ -6,8 +6,8 @@ Each court exposes the backend of its own search portal:
   (bases ``acordaos`` and ``sumulas``; repercussão geral themes live inside
   ``acordaos`` as ``documental_tese_*`` fields).
 - TST: ``POST jurisprudencia-backend.tst.jus.br/rest/pesquisa-textual/{i}/{n}``.
-- STJ: the SCON is behind a Cloudflare challenge, so there is no usable API
-  (see ``constants.STJ_INDISPONIVEL``).
+- STJ: the SCON is behind a Cloudflare challenge; searches use the monthly
+  "espelhos de acórdãos" from the STJ open data portal (see ``client_stj``).
 
 Failures (HTTP error, timeout, unexpected payload) raise ``HttpClientError``.
 An empty list means the court answered and found nothing (issues #26 and #62).

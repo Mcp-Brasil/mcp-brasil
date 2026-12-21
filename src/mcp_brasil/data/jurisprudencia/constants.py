@@ -30,18 +30,47 @@ STF_CAMPOS_REPERCUSSAO = ["documental_tese_tema_texto^2", "documental_tese_texto
 # === STJ — Superior Tribunal de Justiça ===
 # O SCON (scon.stj.jus.br) fica atrás de um desafio do Cloudflare
 # (HTTP 403 com "cf-mitigated: challenge") para qualquer cliente que não
-# execute JavaScript. O portal de dados abertos do STJ só publica os
-# espelhos de acórdãos como arquivos mensais, sem busca. Por isso a tool
-# de busca no STJ não é registrada (ver server.py) até haver fonte viável.
-STJ_API_BASE = "https://scon.stj.jus.br/SCON/pesquisar.jsp"
+# execute JavaScript. A fonte usada é o Portal de Dados Abertos do STJ (CKAN):
+# os "Espelhos de acórdãos" de cada órgão julgador saem em um JSON por mês
+# (``AAAAMMDD.json``, desde 2022-05), com ementa, decisão, relator e classe.
+# Licença CC-BY. Não há busca no servidor: a tool baixa os arquivos mais
+# recentes e filtra localmente.
 STJ_DADOS_ABERTOS_URL = "https://dadosabertos.web.stj.jus.br"
-STJ_INDISPONIVEL = (
-    "A busca de jurisprudência do STJ está indisponível: o sistema SCON "
-    "(scon.stj.jus.br) bloqueia clientes automatizados com um desafio do "
-    "Cloudflare, e o STJ não oferece API pública de busca. Consulte "
-    "https://scon.stj.jus.br/SCON/ no navegador, ou os espelhos de acórdãos em "
-    f"{STJ_DADOS_ABERTOS_URL}. Isso é indisponibilidade da fonte, não ausência "
-    "de resultados."
+STJ_CKAN_PACKAGE_SHOW = f"{STJ_DADOS_ABERTOS_URL}/api/3/action/package_show"
+STJ_SCON_URL = "https://scon.stj.jus.br/SCON/"
+STJ_PROCESSO_URL = (
+    "https://processo.stj.jus.br/processo/pesquisa/"
+    "?tipoPesquisa=tipoPesquisaNumeroRegistro&termo={registro}"
+)
+
+# Órgão julgador → dataset CKAN ("espelhos-de-acordaos-<slug>").
+STJ_ORGAOS: dict[str, str] = {
+    "corte-especial": "Corte Especial",
+    "primeira-secao": "Primeira Seção",
+    "segunda-secao": "Segunda Seção",
+    "terceira-secao": "Terceira Seção",
+    "primeira-turma": "Primeira Turma",
+    "segunda-turma": "Segunda Turma",
+    "terceira-turma": "Terceira Turma",
+    "quarta-turma": "Quarta Turma",
+    "quinta-turma": "Quinta Turma",
+    "sexta-turma": "Sexta Turma",
+}
+STJ_DATASET_PREFIXO = "espelhos-de-acordaos-"
+
+# Janela de busca em meses (arquivos mensais por órgão). Cada mês dos 10
+# órgãos soma ~60 MB de JSON (~11 MB com gzip).
+STJ_MESES_PADRAO = 1
+STJ_MESES_MAX = 6
+STJ_TIMEOUT = 60.0
+# Os arquivos mensais não mudam depois de publicados; a lista de arquivos de
+# cada órgão muda uma vez por mês.
+STJ_CACHE_ARQUIVOS_MAX = 30
+STJ_CACHE_LISTA_TTL = 6 * 3600.0
+
+STJ_FONTE_FALHOU = (
+    "Portal de Dados Abertos do STJ (dadosabertos.web.stj.jus.br) indisponível: {erro}. "
+    "Isso é falha da fonte, não ausência de resultados."
 )
 
 # === TST — Tribunal Superior do Trabalho ===
@@ -74,6 +103,11 @@ OPERADORES_BUSCA: dict[str, dict[str, str]] = {
         "?": "Curinga (um caractere)",
         '""': "Expressão exata",
     },
+    "stj": {
+        '""': "Expressão exata (trecho entre aspas)",
+        "termos soltos": "Todos os termos precisam aparecer (AND), sem diferenciar acento",
+        "-termo": "Exclui acórdãos que tenham o termo",
+    },
     "tst": {
         '""': "Expressão exata (a consulta inteira entre aspas)",
         "termos soltos": "Todos os termos precisam aparecer (AND)",
@@ -94,7 +128,7 @@ TRIBUNAIS_SUPERIORES: dict[str, dict[str, str]] = {
         "competencia": "Uniformização da legislação infraconstitucional federal.",
         "tipos_decisao": "Acórdãos, Súmulas, Informativos",
         "site": "https://www.stj.jus.br",
-        "disponivel": "não (SCON bloqueia clientes automatizados)",
+        "disponivel": "sim (espelhos de acórdãos do Portal de Dados Abertos do STJ)",
     },
     "tst": {
         "nome": "Tribunal Superior do Trabalho",

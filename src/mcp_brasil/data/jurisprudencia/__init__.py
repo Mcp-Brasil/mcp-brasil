@@ -5,8 +5,8 @@ from mcp_brasil._shared.feature import FeatureMeta
 FEATURE_META = FeatureMeta(
     name="jurisprudencia",
     description=(
-        "Jurisprudência: acórdãos, súmulas, repercussão geral e informativos do STF "
-        "e acórdãos do TST"
+        "Jurisprudência: acórdãos, súmulas, repercussão geral e informativos do STF, "
+        "acórdãos do STJ (dados abertos) e do TST"
     ),
     version="0.1.0",
     api_base="https://jurisprudencia.stf.jus.br",

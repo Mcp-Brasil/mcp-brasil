@@ -20,6 +20,17 @@ class Jurisprudencia(BaseModel):
     url: str | None = None
 
 
+class BuscaSTJ(BaseModel):
+    """Resultado da busca nos espelhos de acórdãos do STJ (dados abertos)."""
+
+    resultados: list[Jurisprudencia] = []
+    total: int = 0
+    acordaos_lidos: int = 0
+    meses: list[str] = []
+    orgaos: list[str] = []
+    orgaos_com_falha: list[str] = []
+
+
 class Sumula(BaseModel):
     """Súmula de tribunal superior."""
 
