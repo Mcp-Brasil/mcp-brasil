@@ -7,11 +7,10 @@ federal (SICONFI), sem parâmetro `url` livre exposto.
 - `ssrf.go` — `IsPublicIP`, `ValidatePublicURL` e transporte HTTP
   guardado (dial só para IP público validado, redirects validados,
   anti DNS-rebinding). Toda requisição do motor sai por aqui.
-- `model.go` — tipos de resultado compartilhados.
+- `model.go` — tipos de resultado desta fatia (SICONFI + probe).
 - `fetcher.go` — probe de conectividade de portais.
 - `siconfi.go` — DCA/RREO/RGF/entregas do Tesouro Nacional. Base fixa,
   parâmetros validados e paginação da API seguida (`hasMore`/`offset`).
-- `normalize.go` — normalização de texto/valores.
 
 Próximas fatias (PRs separados): descoberta de portal + hub de
 consulta; conectores por plataforma em grupos pequenos; camada

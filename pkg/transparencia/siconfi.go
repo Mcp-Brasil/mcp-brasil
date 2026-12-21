@@ -17,6 +17,10 @@ const (
 	// siconfiMaxPaginas é o teto de páginas por consulta (a API pagina em
 	// até 5000 itens): protege contra uma resposta com hasMore=true sem fim.
 	siconfiMaxPaginas = 50
+	// siconfiMaxBytesPagina é o teto de bytes por página: uma página cheia
+	// (5000 itens) fica bem abaixo disso; acima, a resposta é recusada em
+	// vez de decodificada sem limite.
+	siconfiMaxBytesPagina = 32 << 20
 )
 
 // ErrEnteInvalido é retornado quando idEnte não é um código IBGE válido.
@@ -68,11 +72,11 @@ type siconfiPage[T any] struct {
 	Limit   int  `json:"limit"`
 }
 
-// idEnteValido aceita só dígitos (2 para UF, até 7 para município). O valor é
-// interpolado na query string, então qualquer outro formato é recusado antes
-// de montar a URL.
+// idEnteValido aceita só dígitos, nos tamanhos do IBGE (2 para UF, 7 para
+// município). O valor é interpolado na query string, então qualquer outro
+// formato é recusado antes de montar a URL.
 func idEnteValido(idEnte string) bool {
-	if len(idEnte) < 2 || len(idEnte) > 7 {
+	if len(idEnte) != 2 && len(idEnte) != 7 {
 		return false
 	}
 	for i := 0; i < len(idEnte); i++ {
@@ -113,11 +117,17 @@ func siconfiFetchAll[T any](ctx context.Context, httpClient *http.Client, rawURL
 			resp.Body.Close()
 			return nil, &SiconfiStatusError{Operacao: operacao, Status: resp.StatusCode, Corpo: string(corpo)}
 		}
-		var page siconfiPage[T]
-		decErr := json.NewDecoder(resp.Body).Decode(&page)
+		corpo, err := io.ReadAll(io.LimitReader(resp.Body, siconfiMaxBytesPagina+1))
 		resp.Body.Close()
-		if decErr != nil {
-			return nil, fmt.Errorf("falha ao decodificar resposta JSON %s: %w", operacao, decErr)
+		if err != nil {
+			return nil, fmt.Errorf("falha ao ler resposta %s: %w", operacao, err)
+		}
+		if len(corpo) > siconfiMaxBytesPagina {
+			return nil, fmt.Errorf("SICONFI %s: página acima do limite de %d bytes", operacao, siconfiMaxBytesPagina)
+		}
+		var page siconfiPage[T]
+		if err := json.Unmarshal(corpo, &page); err != nil {
+			return nil, fmt.Errorf("falha ao decodificar resposta JSON %s: %w", operacao, err)
 		}
 		out = append(out, page.Items...)
 		if !page.HasMore || len(page.Items) == 0 {
@@ -152,6 +162,9 @@ func (c *SiconfiClient) FetchRREO(ctx context.Context, idEnte string, ano int, p
 	if periodo <= 0 {
 		periodo = 1
 	}
+	if periodo > 6 {
+		return nil, errors.New("nr_periodo inválido para o RREO: bimestre de 1 a 6")
+	}
 
 	rawURL := fmt.Sprintf("%s/rreo?an_exercicio=%d&nr_periodo=%d&co_tipo_demonstrativo=RREO&id_ente=%s",
 		c.baseURL, ano, periodo, idEnte)
@@ -183,13 +196,25 @@ func (c *SiconfiClient) FetchRGF(ctx context.Context, idEnte string, ano int, pe
 		if nr <= 0 {
 			nr = 1
 		}
+		maxNr := 3 // quadrimestral: Q1..Q3
+		if periodicidade == "S" {
+			maxNr = 2 // semestral: S1..S2
+		}
+		if nr > maxNr {
+			return nil, fmt.Errorf("nr_periodo inválido para periodicidade %q: de 1 a %d", periodicidade, maxNr)
+		}
 		attempts = append(attempts, attempt{per: periodicidade, nr: nr})
 	} else {
+		// Do período mais recente para o mais antigo no ano: S2/Q3 fecham
+		// em dezembro, Q2 em agosto, S1 em junho, Q1 em abril. Quem chama
+		// sabe de qual período vieram os dados pelos campos periodo e
+		// periodicidade de cada FiscalItem.
 		attempts = []attempt{
 			{per: "S", nr: 2},
 			{per: "Q", nr: 3},
-			{per: "Q", nr: 1},
+			{per: "Q", nr: 2},
 			{per: "S", nr: 1},
+			{per: "Q", nr: 1},
 		}
 	}
 

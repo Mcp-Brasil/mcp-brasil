@@ -71,23 +71,25 @@ var faixasIPBloqueadas = []netip.Prefix{
 	netip.MustParsePrefix("224.0.0.0/4"),     // multicast
 	netip.MustParsePrefix("240.0.0.0/4"),     // reservado (inclui 255.255.255.255)
 	// IPv6
-	netip.MustParsePrefix("::/128"),         // unspecified
-	netip.MustParsePrefix("::1/128"),        // loopback
-	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64 (RFC 6052): embute IPv4
-	netip.MustParsePrefix("64:ff9b:1::/48"), // NAT64 local (RFC 8215): embute IPv4
-	netip.MustParsePrefix("100::/64"),       // discard-only (RFC 6666)
-	netip.MustParsePrefix("2001::/32"),      // Teredo (RFC 4380): embute IPv4
-	netip.MustParsePrefix("2001:2::/48"),    // benchmarking (RFC 5180)
-	netip.MustParsePrefix("2001:db8::/32"),  // documentação (RFC 3849)
-	netip.MustParsePrefix("2001:20::/28"),   // ORCHIDv2 (RFC 7343)
-	netip.MustParsePrefix("2001:10::/28"),   // ORCHID (RFC 4843, obsoleto)
-	netip.MustParsePrefix("2002::/16"),      // 6to4 (RFC 3056): embute IPv4
-	netip.MustParsePrefix("fc00::/7"),       // unique local (RFC 4193)
-	netip.MustParsePrefix("fe80::/10"),      // link-local
-	netip.MustParsePrefix("fec0::/10"),      // site-local (RFC 3879, obsoleto)
-	netip.MustParsePrefix("3fff::/20"),      // documentação (RFC 9637)
-	netip.MustParsePrefix("5f00::/16"),      // SRv6 SIDs (RFC 9602)
-	netip.MustParsePrefix("ff00::/8"),       // multicast
+	netip.MustParsePrefix("::/128"),          // unspecified
+	netip.MustParsePrefix("::1/128"),         // loopback
+	netip.MustParsePrefix("::/96"),           // IPv4-compatible (RFC 4291, obsoleto): embute IPv4, ex. ::127.0.0.1
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated (RFC 2765): embute IPv4, ex. ::ffff:0:127.0.0.1
+	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 (RFC 6052): embute IPv4
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local (RFC 8215): embute IPv4
+	netip.MustParsePrefix("100::/64"),        // discard-only (RFC 6666)
+	netip.MustParsePrefix("2001::/32"),       // Teredo (RFC 4380): embute IPv4
+	netip.MustParsePrefix("2001:2::/48"),     // benchmarking (RFC 5180)
+	netip.MustParsePrefix("2001:db8::/32"),   // documentação (RFC 3849)
+	netip.MustParsePrefix("2001:20::/28"),    // ORCHIDv2 (RFC 7343)
+	netip.MustParsePrefix("2001:10::/28"),    // ORCHID (RFC 4843, obsoleto)
+	netip.MustParsePrefix("2002::/16"),       // 6to4 (RFC 3056): embute IPv4
+	netip.MustParsePrefix("fc00::/7"),        // unique local (RFC 4193)
+	netip.MustParsePrefix("fe80::/10"),       // link-local
+	netip.MustParsePrefix("fec0::/10"),       // site-local (RFC 3879, obsoleto)
+	netip.MustParsePrefix("3fff::/20"),       // documentação (RFC 9637)
+	netip.MustParsePrefix("5f00::/16"),       // SRv6 SIDs (RFC 9602)
+	netip.MustParsePrefix("ff00::/8"),        // multicast
 }
 
 // IsPublicIP informa se o IP é um endereço público roteável na internet,
@@ -163,6 +165,22 @@ func pareceIPLiteralNaoCanonico(host string) bool {
 	return true
 }
 
+// hostForaDoASCII informa se o host tem byte não ASCII ou "%" (zone ID de
+// IPv6, ex. [::1%25lo0]). Hosts assim são recusados na borda: o net/http
+// converte o host com IDNA antes de discar, então formas como １２７.０.０.１
+// (dígitos fullwidth), 127。0。0。1 (ponto ideográfico) e ｌｏｃａｌｈｏｓｔ
+// passariam pela validação sintática e só parariam no dial — e um port
+// desta função para outra camada herdaria o furo. Host internacionalizado
+// legítimo chega em punycode (xn--...), que é ASCII.
+func hostForaDoASCII(host string) bool {
+	for i := 0; i < len(host); i++ {
+		if host[i] >= 0x80 || host[i] == '%' {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidatePublicURL valida sintaticamente uma URL de destino: esquema
 // http/https (somente https se requireHTTPS), host presente, sem
 // credenciais embutidas, hostname não interno (localhost/*.local/
@@ -191,6 +209,9 @@ func ValidatePublicURL(raw string, requireHTTPS bool) error {
 	host := u.Hostname()
 	if host == "" {
 		return fmt.Errorf("%w: URL sem host", ErrURLRecusadaSSRF)
+	}
+	if hostForaDoASCII(host) {
+		return fmt.Errorf("%w: host %q fora do ASCII (use punycode; zone ID não é permitido)", ErrURLRecusadaSSRF, host)
 	}
 	if porta := u.Port(); porta != "" {
 		n, err := strconv.Atoi(porta)
@@ -226,6 +247,9 @@ type safeDialer struct {
 // enderecosPublicos resolve o host e devolve somente os IPs públicos, na
 // ordem retornada pelo DNS. IP literal é validado diretamente, sem DNS.
 func (d *safeDialer) enderecosPublicos(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	if hostForaDoASCII(host) {
+		return nil, fmt.Errorf("%w: host %q fora do ASCII (use punycode; zone ID não é permitido)", ErrURLRecusadaSSRF, host)
+	}
 	if hostnameInterno(host) {
 		return nil, fmt.Errorf("%w: host interno %q não é permitido", ErrURLRecusadaSSRF, host)
 	}
@@ -351,15 +375,24 @@ func (t *safeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // safeCheckRedirect limita a cadeia a 10 redirects e valida cada hop.
-// Redirect para http é aceito (portais municipais http legítimos), mas
-// redirect para host/IP interno é sempre recusado — e, mesmo se passasse,
-// o RoundTrip e o dial guardado recusariam a conexão.
+// Redirect para host/IP interno é sempre recusado — e, mesmo se passasse,
+// o RoundTrip e o dial guardado recusariam a conexão. Downgrade de https
+// para http também é recusado: quem começou em https (URL do usuário
+// exige https) não pode ser rebaixado no caminho. Portal municipal que
+// só tem http já começa em http, então não é afetado.
 func safeCheckRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return fmt.Errorf("%w: muitos redirects (máximo 10)", ErrURLRecusadaSSRF)
 	}
 	if err := ValidatePublicURL(req.URL.String(), false); err != nil {
 		return fmt.Errorf("redirect recusado: %w", err)
+	}
+	if strings.EqualFold(req.URL.Scheme, "http") {
+		for _, anterior := range via {
+			if anterior.URL != nil && strings.EqualFold(anterior.URL.Scheme, "https") {
+				return fmt.Errorf("%w: redirect com downgrade de https para http não é permitido", ErrURLRecusadaSSRF)
+			}
+		}
 	}
 	return nil
 }
@@ -381,8 +414,8 @@ func newSafeTransport(base *http.Transport, resolver ipResolver, dialTCP func(ct
 	}
 	d := &safeDialer{resolver: resolver, dialTCP: dialTCP}
 	tr.Proxy = nil
-	tr.Dial = nil
-	tr.DialTLS = nil
+	tr.Dial = nil    //nolint:staticcheck // limpeza intencional do clone: só DialContext guardado
+	tr.DialTLS = nil //nolint:staticcheck // idem
 	tr.DialContext = d.DialContext
 	tr.DialTLSContext = d.dialTLSContext(tr.TLSClientConfig)
 	tr.ForceAttemptHTTP2 = true

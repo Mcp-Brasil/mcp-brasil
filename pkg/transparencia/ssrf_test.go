@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -445,4 +446,55 @@ func TestTLSVerificaHostnameOriginalDiscandoIP(t *testing.T) {
 		resp.Body.Close()
 		t.Error("certificado para outro hostname deveria ser recusado")
 	}
+}
+
+func TestFaixasIPv6QueEmbutemIPv4(t *testing.T) {
+	for _, ip := range []string{"::127.0.0.1", "::10.0.0.1", "::8.8.8.8", "::ffff:0:127.0.0.1", "::ffff:0:10.0.0.1", "::ffff:0:8.8.8.8"} {
+		if IsPublicIP(net.ParseIP(ip)) {
+			t.Errorf("IsPublicIP(%s) = true, esperava false (faixa que embute IPv4)", ip)
+		}
+		if err := ValidatePublicURL("https://["+ip+"]/", true); !errors.Is(err, ErrURLRecusadaSSRF) {
+			t.Errorf("ValidatePublicURL([%s]): erro = %v, esperava recusa SSRF", ip, err)
+		}
+	}
+}
+
+func TestValidatePublicURLHostForaDoASCII(t *testing.T) {
+	for _, raw := range []string{
+		"https://１２７.０.０.１/",     // dígitos fullwidth
+		"https://127。0。0。1/",     // ponto ideográfico
+		"https://ｌｏｃａｌｈｏｓｔ/",     // localhost fullwidth
+		"https://[::1%25lo0]/",   // zone ID
+		"https://exemplo%2ecom/", // % no host
+	} {
+		if err := ValidatePublicURL(raw, true); !errors.Is(err, ErrURLRecusadaSSRF) {
+			t.Errorf("ValidatePublicURL(%q): erro = %v, esperava recusa SSRF", raw, err)
+		}
+	}
+	// Punycode legítimo continua aceito.
+	if err := ValidatePublicURL("https://xn--exmple-cua.com/", true); err != nil {
+		t.Errorf("punycode recusado: %v", err)
+	}
+}
+
+func TestRedirectDowngradeHTTPSRecusado(t *testing.T) {
+	via := []*http.Request{{URL: mustParseURL(t, "https://exemplo.com/")}}
+	req := &http.Request{URL: mustParseURL(t, "http://exemplo.com/")}
+	if err := safeCheckRedirect(req, via); !errors.Is(err, ErrURLRecusadaSSRF) {
+		t.Errorf("downgrade https->http: erro = %v, esperava recusa SSRF", err)
+	}
+	// http -> http (portal municipal sem https) segue aceito.
+	viaHTTP := []*http.Request{{URL: mustParseURL(t, "http://exemplo.com/")}}
+	if err := safeCheckRedirect(req, viaHTTP); err != nil {
+		t.Errorf("http->http recusado: %v", err)
+	}
+}
+
+func mustParseURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("url.Parse(%q): %v", raw, err)
+	}
+	return u
 }

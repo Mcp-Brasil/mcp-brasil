@@ -144,8 +144,8 @@ func TestSiconfiRGF(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Errorf("RGF com todos os períodos em 503: itens=%v err=%v, esperava erro explícito", itens, err)
 	}
-	if tentativas.Load() != 4 {
-		t.Errorf("tentativas = %d, esperava 4 (S2, Q3, Q1, S1)", tentativas.Load())
+	if tentativas.Load() != 5 {
+		t.Errorf("tentativas = %d, esperava 5 (S2, Q3, Q2, S1, Q1)", tentativas.Load())
 	}
 
 	// 200 sem itens: sem dados, sem erro.
@@ -174,5 +174,65 @@ func TestSiconfiBaseInternaRecusadaPelaGuarda(t *testing.T) {
 	}
 	if reqs.Load() != 0 {
 		t.Errorf("servidor recebeu %d requisições", reqs.Load())
+	}
+}
+
+func TestSiconfiFiscalItemPeriodoPeriodicidadeRotulo(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		// Só responde com itens no Q2: prova que a sequência automática
+		// não pula o quadrimestre 2 e que o item carrega o período.
+		if r.URL.Query().Get("in_periodicidade") == "Q" && r.URL.Query().Get("nr_periodo") == "2" {
+			_, _ = io.WriteString(w, `{"items":[{"exercicio":2024,"periodo":2,"periodicidade":"Q","rotulo":"Poder Executivo","instituicao":"Prefeitura","cod_ibge":5300108,"uf":"DF","anexo":"RGF-Anexo 01","conta":"Despesa","valor":1}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"items":[]}`)
+	}))
+	defer srv.Close()
+	client := NewSiconfiClientWithBaseURL(srv.URL, srv.Client())
+	itens, err := client.FetchRGF(context.Background(), "5300108", 2024, "", 0)
+	if err != nil || len(itens) != 1 {
+		t.Fatalf("FetchRGF automático: itens=%v err=%v", itens, err)
+	}
+	if itens[0].Periodo != 2 || itens[0].Periodicidade != "Q" || itens[0].Rotulo != "Poder Executivo" {
+		t.Errorf("item sem período/periodicidade/rótulo: %+v", itens[0])
+	}
+}
+
+func TestSiconfiPaginaAcimaDoLimite(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"items":[{"conta":"`+strings.Repeat("x", siconfiMaxBytesPagina)+`"}]}`)
+	}))
+	defer srv.Close()
+	client := NewSiconfiClientWithBaseURL(srv.URL, srv.Client())
+	_, err := client.FetchDCA(context.Background(), "53", 2024)
+	if err == nil || !strings.Contains(err.Error(), "limite") {
+		t.Errorf("erro = %v, esperava página acima do limite de bytes", err)
+	}
+}
+
+func TestSiconfiValidaNrPeriodoEIdEnte(t *testing.T) {
+	var reqs atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reqs.Add(1) }))
+	defer srv.Close()
+	client := NewSiconfiClientWithBaseURL(srv.URL, srv.Client())
+	// idEnte só 2 ou 7 dígitos
+	for _, id := range []string{"530", "5300", "53001", "530010"} {
+		if _, err := client.FetchDCA(context.Background(), id, 2024); !errors.Is(err, ErrEnteInvalido) {
+			t.Errorf("idEnte %q: erro = %v, esperava ErrEnteInvalido", id, err)
+		}
+	}
+	if _, err := client.FetchRREO(context.Background(), "53", 2024, 7); err == nil {
+		t.Error("RREO nr_periodo=7 deveria ser recusado")
+	}
+	if _, err := client.FetchRGF(context.Background(), "53", 2024, "Q", 4); err == nil {
+		t.Error("RGF Q nr_periodo=4 deveria ser recusado")
+	}
+	if _, err := client.FetchRGF(context.Background(), "53", 2024, "S", 3); err == nil {
+		t.Error("RGF S nr_periodo=3 deveria ser recusado")
+	}
+	if reqs.Load() != 0 {
+		t.Errorf("servidor recebeu %d requisições; nada deveria ser enviado", reqs.Load())
 	}
 }
