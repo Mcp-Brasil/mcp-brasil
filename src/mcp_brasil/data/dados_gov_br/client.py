@@ -2,6 +2,12 @@
 
 All communication with https://dados.gov.br goes through this module.
 Requires API key via DADOS_GOV_BR_API_KEY environment variable.
+
+Failures (HTTP error, timeout, invalid JSON, unexpected payload, missing key)
+raise ``HttpClientError``/``AuthError`` with a message naming the source.
+Empty results only when the API answered with an empty list, and ``None`` on
+detail lookups only when the API says the item does not exist (HTTP 404 or
+empty body). Issue #62.
 """
 
 from __future__ import annotations
@@ -10,7 +16,7 @@ import logging
 import os
 from typing import Any
 
-from mcp_brasil._shared.http_client import http_get
+from mcp_brasil._shared.http_client import http_get, source_failure, unexpected_response
 from mcp_brasil.exceptions import AuthError, HttpClientError
 
 from .constants import (
@@ -61,19 +67,76 @@ def _auth_headers() -> dict[str, str]:
     return {AUTH_HEADER_NAME: _get_api_key()}
 
 
-async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
-    """Make an authenticated GET request."""
+FONTE = "Portal de Dados Abertos (dados.gov.br)"
+
+
+async def _get(url: str, params: dict[str, Any] | None = None, *, ausencia: str = "dados") -> Any:
+    """Make an authenticated GET request; failures name the source."""
+    headers = _auth_headers()
     try:
-        return await http_get(url, params=params, headers=_auth_headers())
+        return await http_get(url, params=params, headers=headers)
     except HttpClientError as exc:
-        msg = str(exc)
-        if "401" in msg:
+        if exc.status_code == 401:
             logger.warning(
                 "Acesso negado (HTTP 401) para %s — verifique se a chave API (%s) é válida.",
                 url,
                 AUTH_ENV_VAR,
             )
+        else:
+            logger.warning("dados.gov.br API error (%s): %s", url, exc)
+        raise source_failure(FONTE, exc, ausencia=ausencia) from exc
+
+
+async def _get_detalhe(url: str, ausencia: str) -> Any | None:
+    """GET a single item. ``None`` only when the API says it does not exist (404)."""
+    try:
+        return await _get(url, ausencia=ausencia)
+    except HttpClientError as exc:
+        if exc.status_code == 404:
+            return None
         raise
+
+
+def _paginado(data: Any, endpoint: str, ausencia: str) -> tuple[list[Any], int]:
+    """Extract (items, total) from a list or a ``registros``/``result`` wrapper."""
+    if not data:
+        return [], 0
+    if isinstance(data, list):
+        return data, len(data)
+    if isinstance(data, dict):
+        raw_items = data.get("registros", data.get("result"))
+        if isinstance(raw_items, list):
+            raw_total = data.get("totalRegistros", data.get("count", len(raw_items)))
+            total = int(raw_total) if raw_total is not None else len(raw_items)
+            return raw_items, total
+        raise unexpected_response(
+            FONTE,
+            f"{endpoint}: objeto sem 'registros' (chaves: {', '.join(sorted(data)[:5]) or '-'})",
+            ausencia=ausencia,
+        )
+    raise unexpected_response(FONTE, f"{endpoint}: {type(data).__name__}", ausencia=ausencia)
+
+
+def _lista(data: Any, endpoint: str, ausencia: str) -> list[Any]:
+    """Require a JSON list (empty body counts as empty list)."""
+    if data is None:
+        return []
+    if isinstance(data, list):
+        return data
+    raise unexpected_response(
+        FONTE, f"{endpoint}: esperava lista, veio {type(data).__name__}", ausencia=ausencia
+    )
+
+
+def _objeto(data: Any, endpoint: str, ausencia: str) -> dict[str, Any] | None:
+    """Require a JSON object; empty body or ``{}`` means not found."""
+    if not data:
+        return None
+    if isinstance(data, dict):
+        return data
+    raise unexpected_response(
+        FONTE, f"{endpoint}: esperava objeto, veio {type(data).__name__}", ausencia=ausencia
+    )
 
 
 # --- Conjuntos de dados ---
@@ -112,33 +175,9 @@ async def buscar_conjuntos(
     if dados_abertos is not None:
         params["dadosAbertos"] = str(dados_abertos).lower()
 
-    try:
-        data: Any = await _get(CONJUNTOS_URL, params=params)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error searching datasets: %s", exc)
-        return ConjuntoResultado()
-
-    if not data:
-        return ConjuntoResultado()
-
+    data: Any = await _get(CONJUNTOS_URL, params=params, ausencia="conjuntos de dados")
     # API may return list directly or paginated wrapper
-    items: list[Any]
-    total: int
-    if isinstance(data, list):
-        items = data
-        total = len(items)
-    elif isinstance(data, dict):
-        raw_items = data.get("registros", data.get("result", []))
-        if isinstance(raw_items, list):
-            items = raw_items
-            raw_total = data.get("totalRegistros", data.get("count", len(items)))
-            total = int(raw_total) if raw_total is not None else len(items)
-        else:
-            items = []
-            total = 0
-    else:
-        return ConjuntoResultado()
-
+    items, total = _paginado(data, "conjuntos-dados", "conjuntos de dados")
     conjuntos = [_parse_conjunto_indice(i) for i in items if isinstance(i, dict)]
     return ConjuntoResultado(total=total, conjuntos=conjuntos)
 
@@ -153,13 +192,10 @@ async def detalhar_conjunto(conjunto_id: str) -> ConjuntoDetalhe | None:
         Dataset details or None if not found.
     """
     url = f"{CONJUNTOS_URL}/{conjunto_id}"
-    try:
-        data: Any = await _get(url)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error for dataset '%s': %s", conjunto_id, exc)
-        return None
-
-    if not data or not isinstance(data, dict):
+    data = _objeto(
+        await _get_detalhe(url, "conjunto de dados"), "conjuntos-dados/{id}", "conjunto de dados"
+    )
+    if data is None:
         return None
 
     # Parse recursos from embedded array
@@ -217,15 +253,7 @@ async def listar_tags_conjunto(conjunto_id: str) -> list[Tag]:
         List of tags.
     """
     url = f"{CONJUNTOS_URL}/{conjunto_id}/tag"
-    try:
-        data: Any = await _get(url)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error for tags of '%s': %s", conjunto_id, exc)
-        return []
-
-    if not data or not isinstance(data, list):
-        return []
-
+    data = _lista(await _get(url, ausencia="tags"), "conjuntos-dados/{id}/tag", "tags")
     return [Tag.model_validate(t) for t in data if isinstance(t, dict)]
 
 
@@ -236,15 +264,8 @@ async def listar_formatos() -> list[str]:
         List of format strings.
     """
     url = f"{CONJUNTOS_URL}/formatos"
-    try:
-        data: Any = await _get(url)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error listing formats: %s", exc)
-        return []
-
-    if isinstance(data, list):
-        return [str(f) for f in data]
-    return []
+    data = _lista(await _get(url, ausencia="formatos"), "formatos", "formatos")
+    return [str(f) for f in data]
 
 
 async def listar_observancia_legal() -> list[ObservanciaLegal]:
@@ -254,14 +275,11 @@ async def listar_observancia_legal() -> list[ObservanciaLegal]:
         List of legal compliance options.
     """
     url = f"{CONJUNTOS_URL}/observancia-legal"
-    try:
-        data: Any = await _get(url)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error listing legal compliance: %s", exc)
-        return []
-
-    if not isinstance(data, list):
-        return []
+    data = _lista(
+        await _get(url, ausencia="opções de observância legal"),
+        "observancia-legal",
+        "opções de observância legal",
+    )
     return [ObservanciaLegal.model_validate(item) for item in data if isinstance(item, dict)]
 
 
@@ -272,14 +290,7 @@ async def listar_ods() -> list[ODS]:
         List of ODS options.
     """
     url = f"{CONJUNTOS_URL}/objetivos-desenvolvimento-sustentavel"
-    try:
-        data: Any = await _get(url)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error listing ODS: %s", exc)
-        return []
-
-    if not isinstance(data, list):
-        return []
+    data = _lista(await _get(url, ausencia="ODS"), "objetivos-desenvolvimento-sustentavel", "ODS")
     return [ODS.model_validate(item) for item in data if isinstance(item, dict)]
 
 
@@ -303,32 +314,8 @@ async def listar_organizacoes(
     if nome:
         params["nome"] = nome
 
-    try:
-        data: Any = await _get(ORGANIZACAO_URL, params=params)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error listing organizations: %s", exc)
-        return OrganizacaoResultado()
-
-    if not data:
-        return OrganizacaoResultado()
-
-    items: list[Any]
-    total: int
-    if isinstance(data, list):
-        items = data
-        total = len(items)
-    elif isinstance(data, dict):
-        raw_items = data.get("registros", data.get("result", []))
-        if isinstance(raw_items, list):
-            items = raw_items
-            raw_total = data.get("totalRegistros", data.get("count", len(items)))
-            total = int(raw_total) if raw_total is not None else len(items)
-        else:
-            items = []
-            total = 0
-    else:
-        return OrganizacaoResultado()
-
+    data: Any = await _get(ORGANIZACAO_URL, params=params, ausencia="organizações")
+    items, total = _paginado(data, "organizacao", "organizações")
     orgs = [OrganizacaoIndice.model_validate(i) for i in items if isinstance(i, dict)]
     return OrganizacaoResultado(total=total, organizacoes=orgs)
 
@@ -343,13 +330,8 @@ async def detalhar_organizacao(org_id: str) -> OrganizacaoDetalhe | None:
         Organization details or None if not found.
     """
     url = f"{ORGANIZACAO_URL}/{org_id}"
-    try:
-        data: Any = await _get(url)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error for org '%s': %s", org_id, exc)
-        return None
-
-    if not data or not isinstance(data, dict):
+    data = _objeto(await _get_detalhe(url, "organização"), "organizacao/{id}", "organização")
+    if data is None:
         return None
     return OrganizacaoDetalhe.model_validate(data)
 
@@ -363,14 +345,7 @@ async def listar_temas() -> list[Tema]:
     Returns:
         List of themes.
     """
-    try:
-        data: Any = await _get(TEMAS_URL)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error listing themes: %s", exc)
-        return []
-
-    if not isinstance(data, list):
-        return []
+    data = _lista(await _get(TEMAS_URL, ausencia="temas"), "temas", "temas")
     return [Tema.model_validate(t) for t in data if isinstance(t, dict)]
 
 
@@ -386,14 +361,7 @@ async def buscar_tags(nome: str) -> list[Tag]:
     Returns:
         List of matching tags.
     """
-    try:
-        data: Any = await _get(TAGS_URL, params={"nome": nome})
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error searching tags '%s': %s", nome, exc)
-        return []
-
-    if not isinstance(data, list):
-        return []
+    data = _lista(await _get(TAGS_URL, params={"nome": nome}, ausencia="tags"), "tags", "tags")
     return [Tag.model_validate(t) for t in data if isinstance(t, dict)]
 
 
@@ -423,19 +391,9 @@ async def listar_reusos(
     if id_organizacao:
         params["idOrganizacao"] = id_organizacao
 
-    try:
-        data: Any = await _get(REUSOS_URL, params=params)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error listing reuses: %s", exc)
-        return []
-
-    if isinstance(data, list):
-        return [ReusoIndice.model_validate(r) for r in data if isinstance(r, dict)]
-    if isinstance(data, dict):
-        items = data.get("registros", data.get("result", []))
-        if isinstance(items, list):
-            return [ReusoIndice.model_validate(r) for r in items if isinstance(r, dict)]
-    return []
+    data: Any = await _get(REUSOS_URL, params=params, ausencia="reusos")
+    items, _total = _paginado(data, "reusos", "reusos")
+    return [ReusoIndice.model_validate(r) for r in items if isinstance(r, dict)]
 
 
 async def detalhar_reuso(reuso_id: str) -> ReusoDetalhe | None:
@@ -448,12 +406,7 @@ async def detalhar_reuso(reuso_id: str) -> ReusoDetalhe | None:
         Reuse details or None if not found.
     """
     url = f"{REUSO_URL}/{reuso_id}"
-    try:
-        data: Any = await _get(url)
-    except (HttpClientError, AuthError) as exc:
-        logger.warning("dados.gov.br API error for reuse '%s': %s", reuso_id, exc)
-        return None
-
-    if not data or not isinstance(data, dict):
+    data = _objeto(await _get_detalhe(url, "reuso"), "reuso/{id}", "reuso")
+    if data is None:
         return None
     return ReusoDetalhe.model_validate(data)

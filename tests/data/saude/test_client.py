@@ -337,31 +337,47 @@ class TestMalformedResponses:
         respx.get(ESTABELECIMENTOS_URL).mock(
             return_value=httpx.Response(200, json="Service Unavailable")
         )
-        with pytest.raises(HttpClientError, match="expected list"):
+        with pytest.raises(HttpClientError, match="formato inesperado"):
             await client.buscar_estabelecimentos()
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_estabelecimentos_dict_without_list_returns_empty(self) -> None:
-        """Dict response without list-valued keys returns empty list (API wraps in dict)."""
+    async def test_estabelecimentos_dict_without_list_is_source_failure(self) -> None:
+        """Dict sem lista (página de erro em JSON) é falha da fonte, não lista vazia (#62)."""
         respx.get(ESTABELECIMENTOS_URL).mock(
             return_value=httpx.Response(200, json={"error": "not found"})
         )
-        result = await client.buscar_estabelecimentos()
-        assert result == []
+        with pytest.raises(HttpClientError, match="falha da fonte") as exc:
+            await client.buscar_estabelecimentos()
+        assert "apidadosabertos.saude.gov.br" in str(exc.value)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_estabelecimentos_empty_wrapper_is_empty(self) -> None:
+        """Envelope com lista vazia é resultado vazio legítimo."""
+        respx.get(ESTABELECIMENTOS_URL).mock(
+            return_value=httpx.Response(200, json={"estabelecimentos": []})
+        )
+        assert await client.buscar_estabelecimentos() == []
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_estabelecimentos_empty_body_is_empty(self) -> None:
+        respx.get(ESTABELECIMENTOS_URL).mock(return_value=httpx.Response(204))
+        assert await client.buscar_estabelecimentos() == []
 
     @pytest.mark.asyncio
     @respx.mock
     async def test_leitos_string_response(self) -> None:
         respx.get(LEITOS_URL).mock(return_value=httpx.Response(200, json="404 Not Found"))
-        with pytest.raises(HttpClientError, match="expected list"):
+        with pytest.raises(HttpClientError, match="formato inesperado"):
             await client.consultar_leitos()
 
     @pytest.mark.asyncio
     @respx.mock
     async def test_tipos_string_response(self) -> None:
         respx.get(TIPOS_URL).mock(return_value=httpx.Response(200, json="error"))
-        with pytest.raises(HttpClientError, match="expected list"):
+        with pytest.raises(HttpClientError, match="formato inesperado"):
             await client.listar_tipos_estabelecimento()
 
     @pytest.mark.asyncio
@@ -370,7 +386,7 @@ class TestMalformedResponses:
         respx.get(f"{ESTABELECIMENTOS_URL}/1234567").mock(
             return_value=httpx.Response(200, json="not found")
         )
-        with pytest.raises(HttpClientError, match="expected dict"):
+        with pytest.raises(HttpClientError, match="formato inesperado"):
             await client.buscar_estabelecimento_por_cnes("1234567")
 
 
@@ -508,12 +524,29 @@ class TestBuscarAlertasDengue:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_non_list_response(self) -> None:
+    async def test_non_list_response_is_source_failure(self) -> None:
         respx.get(INFODENGUE_API_BASE).mock(
             return_value=httpx.Response(200, json={"error": "not found"})
         )
-        result = await client.buscar_alertas_dengue(geocodigo="0000000")
-        assert result == []
+        with pytest.raises(HttpClientError, match="InfoDengue") as exc:
+            await client.buscar_alertas_dengue(geocodigo="0000000")
+        assert "falha da fonte" in str(exc.value)
+        assert "not found" in str(exc.value)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_http_error_names_source(self) -> None:
+        respx.get(INFODENGUE_API_BASE).mock(return_value=httpx.Response(403, text="WAF"))
+        with pytest.raises(HttpClientError, match="InfoDengue") as exc:
+            await client.buscar_alertas_dengue(geocodigo="2304400")
+        assert exc.value.status_code == 403
+        assert "não deve resolver" in str(exc.value)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_list_is_empty(self) -> None:
+        respx.get(INFODENGUE_API_BASE).mock(return_value=httpx.Response(200, json=[]))
+        assert await client.buscar_alertas_dengue(geocodigo="2304400") == []
 
     @pytest.mark.asyncio
     @respx.mock
@@ -574,7 +607,27 @@ class TestBuscarSituacaoGripe:
         respx.get(INFOGRIPE_ALERTA_URL).mock(
             return_value=httpx.Response(500, text="Internal Server Error")
         )
-        with pytest.raises(HttpClientError, match="InfoGripe"):
+        with pytest.raises(HttpClientError, match="InfoGripe") as exc:
+            await client.buscar_situacao_gripe()
+        assert exc.value.status_code == 500
+        assert "falha da fonte" in str(exc.value)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_timeout_raises(self) -> None:
+        respx.get(INFOGRIPE_ALERTA_URL).mock(side_effect=httpx.ReadTimeout("lento"))
+        with pytest.raises(HttpClientError, match="InfoGripe") as exc:
+            await client.buscar_situacao_gripe()
+        assert "tentar de novo" in str(exc.value)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_html_instead_of_csv_is_source_failure(self) -> None:
+        """Página HTML (login/bloqueio) não pode virar linhas vazias (#62)."""
+        respx.get(INFOGRIPE_ALERTA_URL).mock(
+            return_value=httpx.Response(200, text="<!DOCTYPE html><html>Sign in</html>")
+        )
+        with pytest.raises(HttpClientError, match="formato inesperado"):
             await client.buscar_situacao_gripe()
 
 

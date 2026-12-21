@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from mcp_brasil._shared.http_client import source_failure
 from mcp_brasil.data.saude import tools
+from mcp_brasil.data.saude.client import FONTE_DATASUS, FONTE_INFODENGUE, FONTE_INFOGRIPE
 from mcp_brasil.data.saude.schemas import (
     AlertaDengue,
     AlertaGripe,
@@ -23,6 +25,11 @@ from mcp_brasil.data.saude.schemas import (
 from mcp_brasil.exceptions import HttpClientError
 
 CLIENT_MODULE = "mcp_brasil.data.saude.client"
+
+
+def _falha(fonte: str = FONTE_DATASUS, status: int | None = 503) -> HttpClientError:
+    """Erro como o client levanta: fonte nomeada e status preservado."""
+    return source_failure(fonte, HttpClientError(f"HTTP {status}", status_code=status))
 
 
 def _mock_ctx() -> MagicMock:
@@ -477,10 +484,12 @@ class TestApiErrorHandling:
         with patch(
             f"{CLIENT_MODULE}.buscar_estabelecimentos",
             new_callable=AsyncMock,
-            side_effect=HttpClientError("HTTP 404"),
+            side_effect=_falha(),
         ):
             result = await tools.buscar_estabelecimentos(ctx)
         assert "indisponível" in result
+        assert "falha da fonte" in result
+        assert "Nenhum" not in result
 
     @pytest.mark.asyncio
     async def test_consultar_leitos_api_error(self) -> None:
@@ -488,10 +497,12 @@ class TestApiErrorHandling:
         with patch(
             f"{CLIENT_MODULE}.consultar_leitos",
             new_callable=AsyncMock,
-            side_effect=HttpClientError("HTTP 404"),
+            side_effect=_falha(),
         ):
             result = await tools.consultar_leitos(ctx)
         assert "indisponível" in result
+        assert "falha da fonte" in result
+        assert "Nenhum" not in result
 
     @pytest.mark.asyncio
     async def test_buscar_estabelecimento_por_cnes_api_error(self) -> None:
@@ -499,10 +510,12 @@ class TestApiErrorHandling:
         with patch(
             f"{CLIENT_MODULE}.buscar_estabelecimento_por_cnes",
             new_callable=AsyncMock,
-            side_effect=HttpClientError("HTTP 404"),
+            side_effect=_falha(),
         ):
             result = await tools.buscar_estabelecimento_por_cnes(ctx, cnes="1234567")
         assert "indisponível" in result
+        assert "falha da fonte" in result
+        assert "Nenhum" not in result
 
     @pytest.mark.asyncio
     async def test_resumo_partial_failure(self) -> None:
@@ -518,7 +531,7 @@ class TestApiErrorHandling:
             patch(
                 f"{CLIENT_MODULE}.consultar_leitos",
                 new_callable=AsyncMock,
-                side_effect=HttpClientError("leitos offline"),
+                side_effect=_falha(),
             ),
         ):
             result = await tools.resumo_rede_municipal(ctx, codigo_municipio="355030")
@@ -533,16 +546,18 @@ class TestApiErrorHandling:
             patch(
                 f"{CLIENT_MODULE}.buscar_estabelecimentos",
                 new_callable=AsyncMock,
-                side_effect=HttpClientError("offline"),
+                side_effect=_falha(),
             ),
             patch(
                 f"{CLIENT_MODULE}.consultar_leitos",
                 new_callable=AsyncMock,
-                side_effect=HttpClientError("offline"),
+                side_effect=_falha(),
             ),
         ):
             result = await tools.resumo_rede_municipal(ctx, codigo_municipio="355030")
         assert "indisponível" in result
+        assert "falha da fonte" in result
+        assert "Nenhum" not in result
 
     @pytest.mark.asyncio
     async def test_comparar_municipios_partial_failure(self) -> None:
@@ -558,12 +573,50 @@ class TestApiErrorHandling:
             patch(
                 f"{CLIENT_MODULE}.consultar_leitos",
                 new_callable=AsyncMock,
-                side_effect=HttpClientError("offline"),
+                side_effect=_falha(),
             ),
         ):
             result = await tools.comparar_municipios(ctx, codigos_municipios=["355030", "330455"])
         assert "Comparação" in result
         assert "indisponíveis" in result.lower()
+        # Leitos que falharam não aparecem como 0
+        assert "| 0 |" not in result
+
+    @pytest.mark.asyncio
+    async def test_comparar_municipios_total_failure(self) -> None:
+        """Tudo falhou: erro da fonte, não tabela de zeros."""
+        ctx = _mock_ctx()
+        ctx.report_progress = AsyncMock()
+        with (
+            patch(
+                f"{CLIENT_MODULE}.buscar_estabelecimentos",
+                new_callable=AsyncMock,
+                side_effect=_falha(),
+            ),
+            patch(
+                f"{CLIENT_MODULE}.consultar_leitos",
+                new_callable=AsyncMock,
+                side_effect=_falha(),
+            ),
+        ):
+            result = await tools.comparar_municipios(ctx, codigos_municipios=["355030", "330455"])
+        assert "falha da fonte" in result
+        assert "Comparação" not in result
+
+    @pytest.mark.asyncio
+    async def test_resumo_legit_empty_is_not_unavailable(self) -> None:
+        """Município sem dados (as duas consultas OK e vazias) não é 'indisponível'."""
+        ctx = _mock_ctx()
+        with (
+            patch(
+                f"{CLIENT_MODULE}.buscar_estabelecimentos", new_callable=AsyncMock, return_value=[]
+            ),
+            patch(f"{CLIENT_MODULE}.consultar_leitos", new_callable=AsyncMock, return_value=[]),
+        ):
+            result = await tools.resumo_rede_municipal(ctx, codigo_municipio="355030")
+        assert "Resumo da rede" in result
+        assert "Nenhum estabelecimento encontrado." in result
+        assert "falha da fonte" not in result
 
 
 # ---------------------------------------------------------------------------
@@ -647,11 +700,13 @@ class TestBuscarAlertasDengue:
             patch(
                 f"{CLIENT_MODULE}.buscar_alertas_dengue",
                 new_callable=AsyncMock,
-                side_effect=HttpClientError("timeout"),
+                side_effect=_falha(FONTE_INFODENGUE, None),
             ),
         ):
             result = await tools.buscar_alertas_dengue(ctx, municipio="Fortaleza")
         assert "indisponível" in result.lower()
+        assert "InfoDengue" in result
+        assert "Nenhum alerta" not in result
 
 
 # ---------------------------------------------------------------------------
@@ -708,10 +763,12 @@ class TestBuscarSituacaoGripe:
         with patch(
             f"{CLIENT_MODULE}.buscar_situacao_gripe",
             new_callable=AsyncMock,
-            side_effect=HttpClientError("offline"),
+            side_effect=_falha(FONTE_INFOGRIPE),
         ):
             result = await tools.buscar_situacao_gripe(ctx)
         assert "indisponível" in result.lower()
+        assert "InfoGripe" in result
+        assert "Nenhum dado" not in result
 
     @pytest.mark.asyncio
     async def test_deduplicates_by_uf(self) -> None:

@@ -126,9 +126,9 @@ class TestToolExecution:
             )
         ]
         with patch(
-            f"{CLIENT_MODULE}.buscar_sancoes",
+            f"{CLIENT_MODULE}.buscar_sancoes_com_falhas",
             new_callable=AsyncMock,
-            return_value=mock_data,
+            return_value=(mock_data, {}),
         ):
             async with Client(mcp) as c:
                 result = await c.call_tool("buscar_sancoes", {"consulta": "00360305000104"})

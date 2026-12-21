@@ -32,6 +32,11 @@ Endpoints:
     - /composicao/lista/blocos           → listar_blocos
     - /composicao/lideranca              → listar_liderancas
     - /processo/relatoria                → relatorias_senador
+
+Failures (HTTP error, timeout, invalid JSON) raise ``HttpClientError`` naming
+the source. A 200 response without the expected envelope (error page in JSON,
+format change) also raises instead of becoming an empty list; empty lists only
+when the envelope is there with no items, or the body is empty (issue #62).
 """
 
 from __future__ import annotations
@@ -39,8 +44,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from mcp_brasil._shared.http_client import http_get
+from mcp_brasil._shared.http_client import http_get, source_failure, unexpected_response
 from mcp_brasil._shared.rate_limiter import RateLimiter
+from mcp_brasil.exceptions import HttpClientError
 
 from .constants import (
     AGENDA_COMISSOES_URL,
@@ -112,10 +118,65 @@ def _ensure_list(val: Any) -> list[Any]:
     return []
 
 
+FONTE = "API de Dados Abertos do Senado (legis.senado.leg.br)"
+
+
 async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
-    """GET request with JSON Accept header for Senado API."""
+    """GET request with JSON Accept header for Senado API; failures name the source."""
     async with _rate_limiter:
-        return await http_get(url, params=params, headers=JSON_HEADERS)
+        try:
+            return await http_get(url, params=params, headers=JSON_HEADERS)
+        except HttpClientError as exc:
+            logger.warning("Senado API error (%s): %s", url, exc)
+            raise source_failure(FONTE, exc) from exc
+
+
+async def _get_detalhe(url: str) -> Any:
+    """GET de um item: ``None`` quando o Senado diz que ele não existe (HTTP 404)."""
+    try:
+        return await _get(url)
+    except HttpClientError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
+
+
+def _envelope(data: Any, raiz: str, endpoint: str) -> Any:
+    """Confere o envelope do Senado (ex.: ``{"ListaColegiados": {...}}``).
+
+    Corpo vazio ou ``{}`` é ausência de dados. Objeto sem a chave raiz é uma
+    resposta que não sabemos ler e vira erro, não lista vazia.
+    """
+    if not data:
+        return None
+    if isinstance(data, dict) and raiz in data:
+        return data
+    if isinstance(data, dict):
+        chaves = ", ".join(sorted(data)[:5])
+        detalhe = f"{endpoint}: sem '{raiz}' (chaves: {chaves})"
+    else:
+        detalhe = f"{endpoint}: esperava objeto, veio {type(data).__name__}"
+    raise unexpected_response(FONTE, detalhe)
+
+
+def _lista_plana(data: Any, endpoint: str, chave_item: str) -> list[Any]:
+    """Lista dos endpoints novos (camelCase, sem envelope).
+
+    Aceita um objeto solto só se ele tiver a chave que identifica o item
+    (``chave_item``); um objeto de erro não pode virar uma linha vazia.
+    """
+    if not data:
+        return []
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict) and chave_item in data:
+        return [data]
+    if isinstance(data, dict):
+        chaves = ", ".join(sorted(data)[:5])
+        detalhe = f"{endpoint}: esperava lista, veio objeto (chaves: {chaves})"
+    else:
+        detalhe = f"{endpoint}: esperava lista, veio {type(data).__name__}"
+    raise unexpected_response(FONTE, detalhe)
 
 
 # --- Parsing helpers --------------------------------------------------------
@@ -348,14 +409,18 @@ def _parse_legislatura(raw: dict[str, Any]) -> LegislaturaInfo:
 
 async def listar_senadores(em_exercicio: bool = True) -> list[SenadorResumo]:
     """Lista senadores atuais."""
-    data = await _get(SENADORES_LISTA_URL)
+    data = _envelope(
+        await _get(SENADORES_LISTA_URL), "ListaParlamentarEmExercicio", "senador/lista/atual"
+    )
     parlamentares = _deep_get(data, "ListaParlamentarEmExercicio", "Parlamentares", "Parlamentar")
     return [_parse_senador_resumo(p) for p in _ensure_list(parlamentares)]
 
 
 async def obter_senador(codigo: str) -> SenadorDetalhe | None:
     """Obtém detalhes de um senador pelo código."""
-    data = await _get(f"{SENADORES_URL}/{codigo}")
+    data = _envelope(
+        await _get_detalhe(f"{SENADORES_URL}/{codigo}"), "DetalheParlamentar", "senador/{codigo}"
+    )
     parlamentar = _deep_get(data, "DetalheParlamentar")
     if not parlamentar:
         return None
@@ -364,7 +429,9 @@ async def obter_senador(codigo: str) -> SenadorDetalhe | None:
 
 async def buscar_senador_por_nome(nome: str) -> list[SenadorResumo]:
     """Busca senadores pelo nome."""
-    data = await _get(SENADORES_LISTA_URL)
+    data = _envelope(
+        await _get(SENADORES_LISTA_URL), "ListaParlamentarEmExercicio", "senador/lista/atual"
+    )
     parlamentares = _deep_get(data, "ListaParlamentarEmExercicio", "Parlamentares", "Parlamentar")
     todos = [_parse_senador_resumo(p) for p in _ensure_list(parlamentares)]
     nome_lower = nome.lower()
@@ -373,7 +440,11 @@ async def buscar_senador_por_nome(nome: str) -> list[SenadorResumo]:
 
 async def votacoes_senador(codigo: str) -> list[VotacaoResumo]:
     """Lista votações em que um senador participou."""
-    data = await _get(f"{SENADORES_URL}/{codigo}/votacoes")
+    data = _envelope(
+        await _get(f"{SENADORES_URL}/{codigo}/votacoes"),
+        "VotacaoParlamentar",
+        "senador/{codigo}/votacoes",
+    )
     votacoes = _deep_get(data, "VotacaoParlamentar", "Parlamentar", "Votacoes", "Votacao")
     return [_parse_votacao_resumo(v) for v in _ensure_list(votacoes)]
 
@@ -400,14 +471,16 @@ async def buscar_materias(
         params["palavraChave"] = keywords
     if tramitando:
         params["tramitando"] = "S"
-    data = await _get(MATERIAS_URL, params)
+    data = _envelope(
+        await _get(MATERIAS_URL, params), "PesquisaBasicaMateria", "materia/pesquisa/lista"
+    )
     materias = _deep_get(data, "PesquisaBasicaMateria", "Materias", "Materia")
     return [_parse_materia_resumo(m) for m in _ensure_list(materias)]
 
 
 async def obter_materia(codigo: str) -> MateriaDetalhe | None:
     """Obtém detalhes de uma matéria pelo código."""
-    data = await _get(f"{MATERIA_URL}/{codigo}")
+    data = await _get_detalhe(f"{MATERIA_URL}/{codigo}")
     if not data:
         return None
     return _parse_materia_detalhe(data)
@@ -415,7 +488,11 @@ async def obter_materia(codigo: str) -> MateriaDetalhe | None:
 
 async def tramitacao_materia(codigo: str) -> list[Tramitacao]:
     """Obtém tramitações de uma matéria."""
-    data = await _get(f"{MATERIA_URL}/movimentacoes/{codigo}")
+    data = _envelope(
+        await _get(f"{MATERIA_URL}/movimentacoes/{codigo}"),
+        "MovimentacaoMateria",
+        "materia/movimentacoes/{codigo}",
+    )
     tramitacoes = _deep_get(data, "MovimentacaoMateria", "Materia", "Autuacoes", "Autuacao")
     if not tramitacoes:
         tramitacoes = _deep_get(
@@ -426,7 +503,9 @@ async def tramitacao_materia(codigo: str) -> list[Tramitacao]:
 
 async def textos_materia(codigo: str) -> list[dict[str, str | None]]:
     """Obtém textos/documentos de uma matéria (retorna lista de URLs)."""
-    data = await _get(f"{MATERIA_URL}/textos/{codigo}")
+    data = _envelope(
+        await _get(f"{MATERIA_URL}/textos/{codigo}"), "TextoMateria", "materia/textos/{codigo}"
+    )
     textos = _deep_get(data, "TextoMateria", "Materia", "Textos", "Texto")
     results: list[dict[str, str | None]] = []
     for t in _ensure_list(textos):
@@ -442,7 +521,11 @@ async def textos_materia(codigo: str) -> list[dict[str, str | None]]:
 
 async def votos_materia(codigo: str) -> list[VotacaoDetalhe]:
     """Obtém votações de uma matéria específica."""
-    data = await _get(f"{MATERIA_URL}/votacoes/{codigo}")
+    data = _envelope(
+        await _get(f"{MATERIA_URL}/votacoes/{codigo}"),
+        "VotacaoMateria",
+        "materia/votacoes/{codigo}",
+    )
     votacoes = _deep_get(data, "VotacaoMateria", "Materia", "Votacoes", "Votacao")
     return [_parse_votacao_detalhe(v) for v in _ensure_list(votacoes)]
 
@@ -453,7 +536,7 @@ async def votos_materia(codigo: str) -> list[VotacaoDetalhe]:
 async def listar_votacoes(ano: str) -> list[VotacaoResumo]:
     """Lista votações do plenário em um ano."""
     data = await _get(VOTACOES_URL, params={"ano": ano})
-    items = _ensure_list(data)
+    items = _lista_plana(data, "votacao", "codigoSessaoVotacao")
     return [_parse_votacao_resumo(v) for v in items]
 
 
@@ -461,7 +544,7 @@ async def obter_votacao(codigo_sessao: str) -> VotacaoDetalhe | None:
     """Obtém detalhes de uma votação incluindo votos."""
     # New API has no individual detail endpoint; filter from list
     data = await _get(VOTACOES_URL, params={"codigoSessaoVotacao": codigo_sessao})
-    items = _ensure_list(data)
+    items = _lista_plana(data, "votacao", "codigoSessaoVotacao")
     if not items:
         return None
     return _parse_votacao_detalhe(items[0])
@@ -471,7 +554,7 @@ async def votacoes_recentes(data_str: str) -> list[VotacaoResumo]:
     """Lista votações por data (formato AAAAMMDD ou AAAA-MM-DD)."""
     ano = data_str[:4]
     data = await _get(VOTACOES_URL, params={"ano": ano})
-    items = _ensure_list(data)
+    items = _lista_plana(data, "votacao", "codigoSessaoVotacao")
     # Filter by date prefix client-side
     results = []
     normalized = data_str.replace("-", "")
@@ -487,14 +570,14 @@ async def votacoes_recentes(data_str: str) -> list[VotacaoResumo]:
 
 async def listar_comissoes() -> list[ComissaoResumo]:
     """Lista comissões do Senado."""
-    data = await _get(COMISSOES_URL)
+    data = _envelope(await _get(COMISSOES_URL), "ListaColegiados", "comissao/lista/colegiados")
     comissoes = _deep_get(data, "ListaColegiados", "Colegiados", "Colegiado")
     return [_parse_comissao_resumo(c) for c in _ensure_list(comissoes)]
 
 
 async def obter_comissao(codigo: str) -> ComissaoDetalhe | None:
     """Obtém detalhes de uma comissão."""
-    data = await _get(f"{COMISSAO_URL}/{codigo}")
+    data = await _get_detalhe(f"{COMISSAO_URL}/{codigo}")
     if not data:
         return None
     return _parse_comissao_detalhe(data)
@@ -502,14 +585,22 @@ async def obter_comissao(codigo: str) -> ComissaoDetalhe | None:
 
 async def membros_comissao(codigo: str) -> list[MembroComissao]:
     """Lista membros de uma comissão."""
-    data = await _get(f"{COMISSAO_URL}/{codigo}/membros")
+    data = _envelope(
+        await _get(f"{COMISSAO_URL}/{codigo}/membros"),
+        "ComposicaoComissao",
+        "comissao/{codigo}/membros",
+    )
     membros = _deep_get(data, "ComposicaoComissao", "Comissao", "Membros", "Membro")
     return [_parse_membro(m) for m in _ensure_list(membros)]
 
 
 async def reunioes_comissao(codigo: str) -> list[ReuniaoComissao]:
     """Lista reuniões de uma comissão."""
-    data = await _get(f"{COMISSAO_URL}/{codigo}/reunioes")
+    data = _envelope(
+        await _get(f"{COMISSAO_URL}/{codigo}/reunioes"),
+        "ReuniaoComissao",
+        "comissao/{codigo}/reunioes",
+    )
     reunioes = _deep_get(data, "ReuniaoComissao", "Reunioes", "Reuniao")
     return [_parse_reuniao(r) for r in _ensure_list(reunioes)]
 
@@ -519,14 +610,20 @@ async def reunioes_comissao(codigo: str) -> list[ReuniaoComissao]:
 
 async def agenda_plenario(ano: str, mes: str) -> list[SessaoPlenario]:
     """Lista sessões plenárias de um mês."""
-    data = await _get(f"{AGENDA_URL}/{ano}/{mes}")
+    data = _envelope(
+        await _get(f"{AGENDA_URL}/{ano}/{mes}"), "AgendaPlenario", "plenario/agenda/mes"
+    )
     sessoes = _deep_get(data, "AgendaPlenario", "Sessoes", "Sessao")
     return [_parse_sessao(s) for s in _ensure_list(sessoes)]
 
 
 async def agenda_comissoes(data_str: str) -> list[ReuniaoComissao]:
     """Lista reuniões de comissões em uma data (formato AAAAMMDD)."""
-    data = await _get(f"{AGENDA_COMISSOES_URL}/{data_str}")
+    data = _envelope(
+        await _get(f"{AGENDA_COMISSOES_URL}/{data_str}"),
+        "AgendaComissoes",
+        "agenda/lista/comissoes",
+    )
     reunioes = _deep_get(data, "AgendaComissoes", "Reunioes", "Reuniao")
     return [_parse_reuniao(r) for r in _ensure_list(reunioes)]
 
@@ -536,7 +633,7 @@ async def agenda_comissoes(data_str: str) -> list[ReuniaoComissao]:
 
 async def legislatura_atual() -> LegislaturaInfo | None:
     """Obtém informações da legislatura atual."""
-    data = await _get(LEGISLATURA_URL)
+    data = _envelope(await _get(LEGISLATURA_URL), "ListaLegislatura", "legislatura")
     legs = _deep_get(data, "ListaLegislatura", "Legislaturas", "Legislatura")
     leg_list = _ensure_list(legs)
     if leg_list:
@@ -616,12 +713,12 @@ def _parse_relatoria(raw: dict[str, Any]) -> Relatoria:
 async def emendas_materia(codigo: str) -> list[Emenda]:
     """Lista emendas a uma matéria legislativa."""
     data = await _get(EMENDAS_URL, params={"codigoMateria": codigo})
-    return [_parse_emenda(e) for e in _ensure_list(data)]
+    return [_parse_emenda(e) for e in _lista_plana(data, "processo/emenda", "codigoEmenda")]
 
 
 async def listar_blocos() -> list[BlocoParlamentar]:
     """Lista blocos parlamentares do Senado."""
-    data = await _get(BLOCOS_URL)
+    data = _envelope(await _get(BLOCOS_URL), "ListaBlocoParlamentar", "composicao/lista/blocos")
     blocos = _deep_get(data, "ListaBlocoParlamentar", "Blocos", "Bloco")
     return [_parse_bloco(b) for b in _ensure_list(blocos)]
 
@@ -629,10 +726,12 @@ async def listar_blocos() -> list[BlocoParlamentar]:
 async def listar_liderancas() -> list[Lideranca]:
     """Lista lideranças do Senado Federal."""
     data = await _get(LIDERANCAS_URL, params={"casa": "SF"})
-    return [_parse_lideranca(lid) for lid in _ensure_list(data)]
+    itens = _lista_plana(data, "composicao/lideranca", "codigoParlamentar")
+    return [_parse_lideranca(lid) for lid in itens]
 
 
 async def relatorias_senador(codigo: str) -> list[Relatoria]:
     """Lista matérias de relatoria de um senador."""
     data = await _get(RELATORIAS_URL, params={"codigoParlamentar": codigo})
-    return [_parse_relatoria(r) for r in _ensure_list(data)]
+    itens = _lista_plana(data, "processo/relatoria", "codigoMateria")
+    return [_parse_relatoria(r) for r in itens]

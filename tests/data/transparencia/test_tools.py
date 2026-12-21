@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from mcp_brasil.data.transparencia import tools
-from mcp_brasil.data.transparencia.constants import DEFAULT_PAGE_SIZE
+from mcp_brasil.data.transparencia.constants import DEFAULT_PAGE_SIZE, SANCOES_DATABASES
 from mcp_brasil.data.transparencia.schemas import (
     AcordoLeniencia,
     BeneficioSocial,
@@ -348,7 +348,11 @@ class TestBuscarSancoes:
                 fundamentacao="Lei 8666/93",
             )
         ]
-        with patch(f"{MODULE}.buscar_sancoes", new_callable=AsyncMock, return_value=mock_data):
+        with patch(
+            f"{MODULE}.buscar_sancoes_com_falhas",
+            new_callable=AsyncMock,
+            return_value=(mock_data, {}),
+        ):
             result = await tools.buscar_sancoes(VALID_CNPJ)
         assert "Empresa Má" in result
         assert "CEIS" in result
@@ -357,20 +361,70 @@ class TestBuscarSancoes:
 
     @pytest.mark.asyncio
     async def test_empty(self) -> None:
-        with patch(f"{MODULE}.buscar_sancoes", new_callable=AsyncMock, return_value=[]):
+        with patch(
+            f"{MODULE}.buscar_sancoes_com_falhas", new_callable=AsyncMock, return_value=([], {})
+        ):
             result = await tools.buscar_sancoes(VALID_CNPJ)
         assert "Nenhuma sanção" in result
+        assert "falha da fonte" not in result
+
+    @pytest.mark.asyncio
+    async def test_partial_failure_warns_about_failed_base(self) -> None:
+        """Base que falhou não entra no "nenhuma sanção" (#62)."""
+        cnep = SANCOES_DATABASES["cnep"]["nome"]
+        falhas = {cnep: HttpClientError("HTTP 503 from x: down", status_code=503)}
+        with patch(
+            f"{MODULE}.buscar_sancoes_com_falhas",
+            new_callable=AsyncMock,
+            return_value=([], falhas),
+        ):
+            result = await tools.buscar_sancoes(VALID_CNPJ)
+        assert "bases consultadas: CEIS, CEPIM, CEAF" in result
+        assert "falha da fonte" in result
+        assert cnep in result
+        assert "tentar de novo" in result
+
+    @pytest.mark.asyncio
+    async def test_partial_failure_with_results_still_warns(self) -> None:
+        cnep = SANCOES_DATABASES["cnep"]["nome"]
+        falhas = {cnep: HttpClientError("HTTP 403 from x: WAF", status_code=403)}
+        with patch(
+            f"{MODULE}.buscar_sancoes_com_falhas",
+            new_callable=AsyncMock,
+            return_value=([Sancao(fonte="CEIS", nome="Empresa Má")], falhas),
+        ):
+            result = await tools.buscar_sancoes(VALID_CNPJ)
+        assert "Empresa Má" in result
+        assert "bases não consultadas" in result
+        assert cnep in result
+
+    @pytest.mark.asyncio
+    async def test_all_bases_fail_is_error_not_empty(self) -> None:
+        falhas = {
+            db["nome"]: HttpClientError("HTTP 503 from x: down", status_code=503)
+            for db in SANCOES_DATABASES.values()
+        }
+        with patch(
+            f"{MODULE}.buscar_sancoes_com_falhas",
+            new_callable=AsyncMock,
+            return_value=([], falhas),
+        ):
+            result = await tools.buscar_sancoes(VALID_CNPJ)
+        assert "Nenhuma sanção" not in result
+        assert "falha da fonte" in result
 
     @pytest.mark.asyncio
     async def test_rejects_invalid_cnpj_check_digits_before_api(self) -> None:
-        with patch(f"{MODULE}.buscar_sancoes", new_callable=AsyncMock) as mock:
+        with patch(f"{MODULE}.buscar_sancoes_com_falhas", new_callable=AsyncMock) as mock:
             result = await tools.buscar_sancoes(INVALID_CNPJ_CHECK)
         mock.assert_not_called()
         assert "CNPJ inválido" in result
 
     @pytest.mark.asyncio
     async def test_allows_company_name_string(self) -> None:
-        with patch(f"{MODULE}.buscar_sancoes", new_callable=AsyncMock, return_value=[]) as mock:
+        with patch(
+            f"{MODULE}.buscar_sancoes_com_falhas", new_callable=AsyncMock, return_value=([], {})
+        ) as mock:
             result = await tools.buscar_sancoes("Construtora XYZ")
         mock.assert_awaited_once()
         assert "Nenhuma sanção" in result

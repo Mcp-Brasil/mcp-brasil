@@ -16,6 +16,10 @@ Endpoints:
     - /ceis, /cnep, /cepim, /ceaf      → buscar_sancoes
     - /emendas                         → buscar_emendas
     - /viagens-por-cpf                 → consultar_viagens
+
+Failures raise ``HttpClientError``: HTTP errors keep the original message
+(``tools._format_http_error`` turns them into PT-BR), and a 200 response in an
+unexpected shape raises instead of becoming an empty list (issue #62).
 """
 
 from __future__ import annotations
@@ -27,9 +31,9 @@ import re
 from typing import Any
 
 from mcp_brasil._shared.formatting import parse_brl_number
-from mcp_brasil._shared.http_client import http_get
+from mcp_brasil._shared.http_client import http_get, unexpected_response
 from mcp_brasil._shared.rate_limiter import RateLimiter
-from mcp_brasil.exceptions import AuthError
+from mcp_brasil.exceptions import AuthError, HttpClientError
 
 from .constants import (
     ACORDOS_LENIENCIA_URL,
@@ -145,6 +149,8 @@ from .schemas import (
 
 logger = logging.getLogger(__name__)
 
+FONTE = "Portal da Transparência (api.portaldatransparencia.gov.br)"
+
 # 80 req/min — conservative margin below the 90 req/min daytime limit
 _rate_limiter = RateLimiter(max_requests=80, period=60.0)
 
@@ -172,8 +178,6 @@ def _clean_cpf_cnpj(valor: str) -> str:
 
 async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
     """Make an authenticated GET request to the Portal da Transparência API."""
-    from mcp_brasil.exceptions import HttpClientError
-
     async with _rate_limiter:
         try:
             return await http_get(url, params=params, headers=_auth_headers())
@@ -195,7 +199,12 @@ def _safe_parse_list(
     endpoint: str,
     **parser_kwargs: Any,
 ) -> list[Any]:
-    """Parse a list response, logging a warning if the shape is unexpected."""
+    """Parse a list response.
+
+    ``None`` (HTTP 204 / empty body) is an empty result. Any other non-list
+    shape means the source answered something we cannot read (error page in
+    JSON, format change), which raises instead of looking like "no results".
+    """
     if data is None:
         return []
     if isinstance(data, list):
@@ -205,7 +214,18 @@ def _safe_parse_list(
         endpoint,
         type(data).__name__,
     )
-    return []
+    raise unexpected_response(
+        FONTE, f"{endpoint}: esperava lista, veio {type(data).__name__}: {str(data)[:200]}"
+    )
+
+
+def _check_detail_shape(data: Any, endpoint: str) -> None:
+    """Raise when a detail endpoint answered something that is not JSON object/list."""
+    if data is None or isinstance(data, (dict, list)):
+        return
+    raise unexpected_response(
+        FONTE, f"{endpoint}: esperava objeto, veio {type(data).__name__}: {str(data)[:200]}"
+    )
 
 
 # --- Parsing helpers --------------------------------------------------------
@@ -576,14 +596,16 @@ async def consultar_bolsa_familia_nis(
     return _safe_parse_list(data, _parse_bolsa_sacado, "bolsa-familia-nis")
 
 
-async def buscar_sancoes(
+async def buscar_sancoes_com_falhas(
     consulta: str,
     bases: list[str] | None = None,
     pagina: int = 1,
-) -> list[Sancao]:
+) -> tuple[list[Sancao], dict[str, HttpClientError]]:
     """Busca sanções em paralelo nas bases CEIS, CNEP, CEPIM e CEAF.
 
-    Tenta primeiro por CPF/CNPJ; se falhar, tenta por nome.
+    Devolve as sanções das bases que responderam e, à parte, a falha de cada
+    base que não respondeu (chave = nome da base). Assim "nenhuma sanção" só
+    vale para as bases efetivamente consultadas (issue #62).
 
     Args:
         consulta: CPF, CNPJ ou nome da pessoa/empresa.
@@ -591,6 +613,7 @@ async def buscar_sancoes(
         pagina: Número da página.
     """
     bases_alvo = bases or list(SANCOES_DATABASES.keys())
+    falhas: dict[str, HttpClientError] = {}
 
     async def _consultar_base(base_key: str) -> list[Sancao]:
         db = SANCOES_DATABASES.get(base_key)
@@ -610,12 +633,43 @@ async def buscar_sancoes(
         try:
             data = await _get(url, params=params)
             return _safe_parse_list(data, _parse_sancao, f"sancoes/{base_key}", fonte=db["nome"])
-        except Exception:
-            logger.warning("Falha ao consultar base %s para '%s'", base_key, consulta)
+        except HttpClientError as exc:
+            logger.warning("Falha ao consultar base %s para '%s': %s", base_key, consulta, exc)
+            falhas[db["nome"]] = exc
         return []
 
     results = await asyncio.gather(*[_consultar_base(b) for b in bases_alvo])
-    return [sancao for sublist in results for sancao in sublist]
+    return [sancao for sublist in results for sancao in sublist], falhas
+
+
+async def buscar_sancoes(
+    consulta: str,
+    bases: list[str] | None = None,
+    pagina: int = 1,
+) -> list[Sancao]:
+    """Busca sanções em paralelo nas bases CEIS, CNEP, CEPIM e CEAF.
+
+    Tenta primeiro por CPF/CNPJ; se falhar, tenta por nome. Se nenhuma base
+    responder, levanta ``HttpClientError`` em vez de devolver lista vazia.
+    Para saber quais bases falharam numa resposta parcial, use
+    ``buscar_sancoes_com_falhas``.
+
+    Args:
+        consulta: CPF, CNPJ ou nome da pessoa/empresa.
+        bases: Lista de bases a consultar (default: todas).
+        pagina: Número da página.
+    """
+    sancoes, falhas = await buscar_sancoes_com_falhas(consulta, bases, pagina)
+    if falhas and not sancoes:
+        consultadas = [
+            SANCOES_DATABASES[b]["nome"]
+            for b in (bases or list(SANCOES_DATABASES.keys()))
+            if b in SANCOES_DATABASES
+        ]
+        if set(falhas) >= set(consultadas):
+            primeira = next(iter(falhas.values()))
+            raise primeira
+    return sancoes
 
 
 async def buscar_emendas(
@@ -1181,6 +1235,7 @@ async def detalhar_contrato(id_contrato: int) -> ContratoDetalhe | None:
         return _parse_contrato_detalhe(data)
     if isinstance(data, list) and data and isinstance(data[0], dict):
         return _parse_contrato_detalhe(data[0])
+    _check_detail_shape(data, "contratos/id")
     return None
 
 
@@ -1196,6 +1251,7 @@ async def detalhar_servidor(id_servidor: int) -> ServidorDetalhe | None:
         return _parse_servidor_detalhe(data)
     if isinstance(data, list) and data and isinstance(data[0], dict):
         return _parse_servidor_detalhe(data[0])
+    _check_detail_shape(data, "servidores/{id}")
     return None
 
 
@@ -1840,6 +1896,7 @@ async def detalhar_viagem(id_viagem: int) -> Viagem | None:
         return _parse_viagem(data)
     if isinstance(data, list) and data and isinstance(data[0], dict):
         return _parse_viagem(data[0])
+    _check_detail_shape(data, "viagens/{id}")
     return None
 
 
@@ -2001,6 +2058,7 @@ async def detalhar_licitacao(id_licitacao: int) -> LicitacaoDetalhe | None:
         return _parse_licitacao_detalhe(data)
     if isinstance(data, list) and data and isinstance(data[0], dict):
         return _parse_licitacao_detalhe(data[0])
+    _check_detail_shape(data, "licitacoes/{id}")
     return None
 
 
@@ -2238,6 +2296,7 @@ async def detalhar_convenio(id_convenio: int) -> ConvenioDetalhe | None:
         return _parse_convenio_detalhe(data)
     if isinstance(data, list) and data and isinstance(data[0], dict):
         return _parse_convenio_detalhe(data[0])
+    _check_detail_shape(data, "convenios/id")
     return None
 
 
@@ -2337,6 +2396,7 @@ async def detalhar_sancao(
     data = await _get(url)
     if isinstance(data, dict) and data:
         return _parse_sancao_detalhe(data, db["nome"])
+    _check_detail_shape(data, "sancoes/{id}")
     return None
 
 
@@ -2351,4 +2411,5 @@ async def buscar_nota_fiscal_chave(
     data = await _get(NOTA_FISCAL_CHAVE_URL, {"chave": chave})
     if isinstance(data, dict) and data:
         return _parse_nota_fiscal(data)
+    _check_detail_shape(data, "notas-fiscais-chave")
     return None
