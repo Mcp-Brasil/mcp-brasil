@@ -10,11 +10,12 @@ from __future__ import annotations
 import re
 
 from mcp_brasil._shared.formatting import format_brl, markdown_table, truncate_list
+from mcp_brasil._shared.http_client import retry_hint
 from mcp_brasil._shared.validators import validate_cnpj, validate_cpf
 from mcp_brasil.exceptions import HttpClientError
 
 from . import client
-from .constants import DEFAULT_PAGE_SIZE
+from .constants import DEFAULT_PAGE_SIZE, SANCOES_DATABASES
 
 _NON_DIGITS_RE = re.compile(r"\D")
 _HTTP_STATUS_RE = re.compile(r"^HTTP (\d{3})\b(?:\s+from\s+\S+?:\s*(.*))?", re.DOTALL)
@@ -69,7 +70,7 @@ def _format_http_error(exc: HttpClientError, context: str) -> str:
     """Format HttpClientError into an actionable PT-BR message without masking HTTP 400."""
     msg = str(exc)
     match = _HTTP_STATUS_RE.match(msg)
-    status = int(match.group(1)) if match else None
+    status = int(match.group(1)) if match else exc.status_code
     detail = (match.group(2) or "").strip() if match else ""
 
     if status == 400:
@@ -86,7 +87,13 @@ def _format_http_error(exc: HttpClientError, context: str) -> str:
         )
     if status == 404:
         return f"Recurso não encontrado ao {context} (HTTP 404)."
-    return f"Erro ao {context}: {msg}"
+    if "falha da fonte" in msg:
+        # Já vem com a fonte nomeada (ex.: resposta em formato inesperado).
+        return f"Erro ao {context}: {msg}"
+    return (
+        f"Erro ao {context}: o Portal da Transparência (api.portaldatransparencia.gov.br) "
+        f"falhou ({msg}). Isso é falha da fonte, não ausência de dados. {retry_hint(status)}"
+    )
 
 
 def _pagination_hint(count: int, pagina: int) -> str:
@@ -403,11 +410,36 @@ async def buscar_sancoes(
         return err
 
     try:
-        sancoes = await client.buscar_sancoes(consulta, bases, pagina)
+        sancoes, falhas = await client.buscar_sancoes_com_falhas(consulta, bases, pagina)
     except HttpClientError as exc:
         return _format_http_error(exc, f"buscar sanções para '{consulta}'")
 
+    aviso_falhas = ""
+    if falhas:
+        linhas = "\n".join(f"- {nome}: {exc}" for nome, exc in falhas.items())
+        status_falhas = {exc.status_code for exc in falhas.values()}
+        dica = retry_hint(next(iter(status_falhas)) if len(status_falhas) == 1 else None)
+        aviso_falhas = (
+            "\n\n**Atenção: bases não consultadas por falha da fonte** "
+            "(o resultado acima não vale para elas). "
+            f"{dica}\n{linhas}"
+        )
+
     if not sancoes:
+        nomes_bases = [
+            nome
+            for b in (bases or list(SANCOES_DATABASES))
+            if (nome := SANCOES_DATABASES.get(b, {}).get("nome"))
+        ]
+        consultadas = [n.split(" ")[0] for n in nomes_bases if n not in falhas]
+        if falhas and not consultadas:
+            primeira = next(iter(falhas.values()))
+            return _format_http_error(primeira, f"buscar sanções para '{consulta}'")
+        if falhas:
+            return (
+                f"Nenhuma sanção encontrada para '{consulta}' nas bases consultadas: "
+                f"{', '.join(consultadas)}." + aviso_falhas
+            )
         bases_str = ", ".join(bases) if bases else "CEIS, CNEP, CEPIM, CEAF"
         return f"Nenhuma sanção encontrada para '{consulta}' nas bases: {bases_str}."
 
@@ -427,7 +459,7 @@ async def buscar_sancoes(
 
     header = f"Sanções encontradas para '{consulta}' ({len(sancoes)} resultado(s)):\n\n"
     result = header + truncate_list(items, max_items=30)
-    return result + _pagination_hint(len(sancoes), pagina)
+    return result + _pagination_hint(len(sancoes), pagina) + aviso_falhas
 
 
 async def buscar_emendas(

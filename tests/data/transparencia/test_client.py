@@ -165,8 +165,10 @@ class TestBuscarContratos:
         respx.get(CONTRATOS_URL).mock(
             return_value=httpx.Response(200, json={"message": "not found"})
         )
-        result = await client.buscar_contratos("00000000000000")
-        assert result == []
+        with pytest.raises(HttpClientError, match="formato inesperado") as exc:
+            await client.buscar_contratos("00000000000000")
+        assert "Portal da Transparência" in str(exc.value)
+        assert "not found" in str(exc.value)
 
 
 # ---------------------------------------------------------------------------
@@ -529,6 +531,43 @@ class TestBuscarSancoes:
             result = await client.buscar_sancoes("12345678000190", pagina=1)
         assert len(result) == 1
 
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_partial_failure_reports_failed_base(self) -> None:
+        """A base que falhou volta à parte, para a tool avisar (#62)."""
+        for key, db in SANCOES_DATABASES.items():
+            if key == "cnep":
+                respx.get(db["url"]).mock(return_value=httpx.Response(403, text="WAF"))
+            else:
+                respx.get(db["url"]).mock(return_value=httpx.Response(200, json=[]))
+        sancoes, falhas = await client.buscar_sancoes_com_falhas("12345678000190")
+        assert sancoes == []
+        assert list(falhas) == [SANCOES_DATABASES["cnep"]["nome"]]
+        assert falhas[SANCOES_DATABASES["cnep"]["nome"]].status_code == 403
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_all_bases_fail_raises(self) -> None:
+        """Nenhuma base respondeu: erro, nunca "nenhuma sanção" (#62)."""
+        for db in SANCOES_DATABASES.values():
+            respx.get(db["url"]).mock(return_value=httpx.Response(503, text="down"))
+        with (
+            patch("mcp_brasil._shared.http_client.asyncio.sleep"),
+            pytest.raises(HttpClientError) as exc,
+        ):
+            await client.buscar_sancoes("12345678000190")
+        assert exc.value.status_code == 503
+
+    @pytest.mark.asyncio
+    async def test_missing_api_key_is_not_swallowed(self) -> None:
+        """Sem chave, antes cada base falhava calada e a busca dizia "nenhuma sanção"."""
+
+        with (
+            patch.dict("os.environ", {"TRANSPARENCIA_API_KEY": ""}),
+            pytest.raises(AuthError),
+        ):
+            await client.buscar_sancoes("12345678000190")
+
 
 # ---------------------------------------------------------------------------
 # buscar_emendas
@@ -602,13 +641,29 @@ class TestConsultarViagens:
 
 
 class TestSafeParseListLogging:
+    """Formato inesperado é falha da fonte, não lista vazia (#62)."""
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_body_is_empty_list(self) -> None:
+        respx.get(DESPESAS_URL).mock(return_value=httpx.Response(204))
+        assert await client.consultar_despesas("01/2024", "06/2024") == []
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_empty_list_is_empty_list(self) -> None:
+        respx.get(DESPESAS_URL).mock(return_value=httpx.Response(200, json=[]))
+        assert await client.consultar_despesas("01/2024", "06/2024") == []
+
     @pytest.mark.asyncio
     @respx.mock
     async def test_non_list_despesas_logs_warning(self, caplog: pytest.LogCaptureFixture) -> None:
         respx.get(DESPESAS_URL).mock(return_value=httpx.Response(200, json={"error": "invalid"}))
-        with caplog.at_level(logging.WARNING, logger="mcp_brasil.data.transparencia.client"):
-            result = await client.consultar_despesas("01/2024", "06/2024")
-        assert result == []
+        with (
+            caplog.at_level(logging.WARNING, logger="mcp_brasil.data.transparencia.client"),
+            pytest.raises(HttpClientError, match="formato inesperado"),
+        ):
+            await client.consultar_despesas("01/2024", "06/2024")
         assert "Resposta inesperada" in caplog.text
 
     @pytest.mark.asyncio
@@ -617,17 +672,19 @@ class TestSafeParseListLogging:
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         respx.get(SERVIDORES_URL).mock(return_value=httpx.Response(200, json="plain string"))
-        with caplog.at_level(logging.WARNING, logger="mcp_brasil.data.transparencia.client"):
-            result = await client.buscar_servidores(nome="Test")
-        assert result == []
+        with (
+            caplog.at_level(logging.WARNING, logger="mcp_brasil.data.transparencia.client"),
+            pytest.raises(HttpClientError, match="formato inesperado"),
+        ):
+            await client.buscar_servidores(nome="Test")
         assert "Resposta inesperada" in caplog.text
 
     @pytest.mark.asyncio
     @respx.mock
     async def test_non_list_licitacoes(self) -> None:
         respx.get(LICITACOES_URL).mock(return_value=httpx.Response(200, json={"status": "error"}))
-        result = await client.buscar_licitacoes()
-        assert result == []
+        with pytest.raises(HttpClientError, match="formato inesperado"):
+            await client.buscar_licitacoes()
 
     @pytest.mark.asyncio
     @respx.mock
@@ -635,29 +692,29 @@ class TestSafeParseListLogging:
         respx.get(BOLSA_FAMILIA_MUNICIPIO_URL).mock(
             return_value=httpx.Response(200, json={"error": "not found"})
         )
-        result = await client.consultar_bolsa_familia_municipio("202401", "3550308")
-        assert result == []
+        with pytest.raises(HttpClientError, match="formato inesperado"):
+            await client.consultar_bolsa_familia_municipio("202401", "3550308")
 
     @pytest.mark.asyncio
     @respx.mock
     async def test_non_list_bolsa_nis(self) -> None:
         respx.get(BOLSA_FAMILIA_NIS_URL).mock(return_value=httpx.Response(200, json=42))
-        result = await client.consultar_bolsa_familia_nis("202401", "12345678901")
-        assert result == []
+        with pytest.raises(HttpClientError, match="formato inesperado"):
+            await client.consultar_bolsa_familia_nis("202401", "12345678901")
 
     @pytest.mark.asyncio
     @respx.mock
     async def test_non_list_emendas(self) -> None:
         respx.get(EMENDAS_URL).mock(return_value=httpx.Response(200, json={"msg": "err"}))
-        result = await client.buscar_emendas(ano=2024)
-        assert result == []
+        with pytest.raises(HttpClientError, match="formato inesperado"):
+            await client.buscar_emendas(ano=2024)
 
     @pytest.mark.asyncio
     @respx.mock
     async def test_non_list_viagens(self) -> None:
         respx.get(VIAGENS_URL).mock(return_value=httpx.Response(200, json="oops"))
-        result = await client.consultar_viagens("12345678900")
-        assert result == []
+        with pytest.raises(HttpClientError, match="formato inesperado"):
+            await client.consultar_viagens("12345678900")
 
 
 # ---------------------------------------------------------------------------

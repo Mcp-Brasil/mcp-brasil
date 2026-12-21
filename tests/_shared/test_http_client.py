@@ -6,7 +6,14 @@ import httpx
 import pytest
 import respx
 
-from mcp_brasil._shared.http_client import create_client, http_get, http_post
+from mcp_brasil._shared.http_client import (
+    create_client,
+    http_get,
+    http_post,
+    retry_hint,
+    source_failure,
+    unexpected_response,
+)
 from mcp_brasil.exceptions import HttpClientError
 
 
@@ -223,3 +230,35 @@ class TestHttpPost:
         )
         with pytest.raises(HttpClientError, match="Invalid JSON response"):
             await http_post("https://api.example.com/bad", json_body={})
+
+
+class TestSourceFailure:
+    """Mensagens de falha da fonte (issue #62)."""
+
+    def test_keeps_status_and_names_source(self) -> None:
+        exc = source_failure(
+            "Fonte X (x.gov.br)", HttpClientError("HTTP 503", status_code=503), ausencia="itens"
+        )
+        assert exc.status_code == 503
+        assert "Fonte X (x.gov.br) indisponível" in str(exc)
+        assert "não ausência de itens" in str(exc)
+        assert "tentar de novo" in str(exc)
+
+    def test_unexpected_response_has_no_status(self) -> None:
+        exc = unexpected_response("Fonte X", "esperava lista")
+        assert exc.status_code is None
+        assert "formato inesperado (esperava lista)" in str(exc)
+        assert "falha da fonte" in str(exc)
+
+    @pytest.mark.parametrize("status", [None, 408, 429, 500, 502, 503, 504])
+    def test_transient_suggests_retry(self, status: int | None) -> None:
+        assert "tentar de novo" in retry_hint(status)
+
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_access_denied_does_not_suggest_retry(self, status: int) -> None:
+        hint = retry_hint(status)
+        assert "recusou o acesso" in hint
+        assert "não deve resolver" in hint
+
+    def test_other_4xx_points_to_parameters(self) -> None:
+        assert "confira os parâmetros" in retry_hint(400)

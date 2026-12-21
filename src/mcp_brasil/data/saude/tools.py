@@ -22,10 +22,14 @@ from .schemas import Estabelecimento, Leito, ResumoRedeMunicipal
 
 logger = logging.getLogger(__name__)
 
-_API_INDISPONIVEL = (
-    "A API do DataSUS (CNES) está indisponível ou retornou uma resposta inesperada. "
-    "Tente novamente mais tarde."
-)
+_INDISPONIVEL = "indisponível"
+
+
+def _total_ou_indisponivel(total: int, falha: HttpClientError | None) -> str:
+    """Formata um total, ou 'indisponível' se a consulta falhou (0 não é dado)."""
+    if falha is not None:
+        return _INDISPONIVEL
+    return format_number_br(float(total), 0)
 
 
 async def buscar_estabelecimentos(
@@ -65,7 +69,7 @@ async def buscar_estabelecimentos(
         )
     except HttpClientError as exc:
         logger.warning("buscar_estabelecimentos failed: %s", exc)
-        return _API_INDISPONIVEL
+        return str(exc)
 
     if not resultados:
         return "Nenhum estabelecimento encontrado para os filtros informados."
@@ -129,7 +133,7 @@ async def listar_tipos_estabelecimento(ctx: Context) -> str:
         resultados = await client.listar_tipos_estabelecimento()
     except HttpClientError as exc:
         logger.warning("listar_tipos_estabelecimento failed: %s", exc)
-        return _API_INDISPONIVEL
+        return str(exc)
 
     if not resultados:
         return "Nenhum tipo de estabelecimento encontrado."
@@ -167,7 +171,7 @@ async def consultar_leitos(
         )
     except HttpClientError as exc:
         logger.warning("consultar_leitos failed: %s", exc)
-        return _API_INDISPONIVEL
+        return str(exc)
 
     if not resultados:
         return "Nenhum leito encontrado para os filtros informados."
@@ -232,7 +236,7 @@ async def buscar_urgencias(
             todos.extend(resultados)
     except HttpClientError as exc:
         logger.warning("buscar_urgencias failed: %s", exc)
-        return _API_INDISPONIVEL
+        return str(exc)
 
     if not todos:
         return "Nenhuma unidade de urgência/emergência encontrada para os filtros informados."
@@ -287,7 +291,7 @@ async def buscar_por_tipo(
         )
     except HttpClientError as exc:
         logger.warning("buscar_por_tipo failed: %s", exc)
-        return _API_INDISPONIVEL
+        return str(exc)
 
     if not resultados:
         return f"Nenhum estabelecimento do tipo {codigo_tipo} encontrado."
@@ -329,7 +333,7 @@ async def buscar_estabelecimento_por_cnes(
         resultado = await client.buscar_estabelecimento_por_cnes(cnes)
     except HttpClientError as exc:
         logger.warning("buscar_estabelecimento_por_cnes failed: %s", exc)
-        return _API_INDISPONIVEL
+        return str(exc)
 
     if not resultado:
         return f"Estabelecimento com CNES {cnes} não encontrado."
@@ -404,7 +408,7 @@ async def buscar_por_coordenadas(
         )
     except HttpClientError as exc:
         logger.warning("buscar_por_coordenadas failed: %s", exc)
-        return _API_INDISPONIVEL
+        return str(exc)
 
     if not resultados:
         return "Nenhum estabelecimento encontrado no município informado."
@@ -449,6 +453,8 @@ async def resumo_rede_municipal(
     estabelecimentos: list[Estabelecimento] = []
     leitos: list[Leito] = []
     avisos: list[str] = []
+    falha_estab: HttpClientError | None = None
+    falha_leitos: HttpClientError | None = None
 
     try:
         estabelecimentos = await client.buscar_estabelecimentos(
@@ -458,18 +464,21 @@ async def resumo_rede_municipal(
         )
     except HttpClientError as exc:
         logger.warning("resumo_rede_municipal: estabelecimentos failed: %s", exc)
-        avisos.append("Dados de estabelecimentos indisponíveis")
+        falha_estab = exc
+        avisos.append(f"Dados de estabelecimentos indisponíveis: {exc}")
 
     try:
         leitos = await client.consultar_leitos(limit=100)
     except HttpClientError as exc:
         logger.warning("resumo_rede_municipal: leitos failed: %s", exc)
-        avisos.append("Dados de leitos indisponíveis")
+        falha_leitos = exc
+        avisos.append(f"Dados de leitos indisponíveis: {exc}")
 
     avisos.append("Dados de profissionais indisponíveis (endpoint descontinuado)")
 
-    if not estabelecimentos and not leitos:
-        return _API_INDISPONIVEL
+    # As duas consultas falharam: não há resumo, só a falha da fonte.
+    if falha_estab is not None and falha_leitos is not None:
+        return str(falha_estab)
 
     por_tipo: dict[str, int] = {}
     for e in estabelecimentos:
@@ -491,10 +500,11 @@ async def resumo_rede_municipal(
     lines = [
         f"**Resumo da rede de saúde — Município {codigo_municipio}**\n",
         f"- **Total de estabelecimentos ativos:** "
-        f"{format_number_br(float(resumo.total_estabelecimentos), 0)}",
+        f"{_total_ou_indisponivel(resumo.total_estabelecimentos, falha_estab)}",
         f"- **Total de leitos existentes:** "
-        f"{format_number_br(float(resumo.total_leitos_existentes), 0)}",
-        f"- **Total de leitos SUS:** {format_number_br(float(resumo.total_leitos_sus), 0)}",
+        f"{_total_ou_indisponivel(resumo.total_leitos_existentes, falha_leitos)}",
+        f"- **Total de leitos SUS:** "
+        f"{_total_ou_indisponivel(resumo.total_leitos_sus, falha_leitos)}",
         f"- **Total de profissionais:** {format_number_br(float(resumo.total_profissionais), 0)}",
         "",
         "**Estabelecimentos por tipo:**\n",
@@ -505,6 +515,8 @@ async def resumo_rede_municipal(
             (tipo, str(qtd)) for tipo, qtd in sorted(por_tipo.items(), key=lambda x: -x[1])
         ]
         lines.append(markdown_table(["Tipo", "Quantidade"], tipo_rows))
+    elif falha_estab is not None:
+        lines.append("Indisponível (falha da fonte; veja os avisos).")
     else:
         lines.append("Nenhum estabelecimento encontrado.")
 
@@ -544,8 +556,14 @@ async def comparar_municipios(
 
     rows: list[tuple[str, ...]] = []
     avisos: list[str] = []
+    falhas: list[HttpClientError] = []
     for i, codigo in enumerate(codigos_municipios):
         await ctx.report_progress(i, len(codigos_municipios))
+
+        falha_estab: HttpClientError | None = None
+        falha_leitos: HttpClientError | None = None
+        estabelecimentos: list[Estabelecimento] = []
+        leitos: list[Leito] = []
 
         try:
             estabelecimentos = await client.buscar_estabelecimentos(
@@ -553,15 +571,17 @@ async def comparar_municipios(
                 status=1,
                 limit=100,
             )
-        except HttpClientError:
-            estabelecimentos = []
-            avisos.append(f"Estabelecimentos indisponíveis para {codigo}")
+        except HttpClientError as exc:
+            falha_estab = exc
+            falhas.append(exc)
+            avisos.append(f"Estabelecimentos indisponíveis para {codigo}: {exc}")
 
         try:
             leitos = await client.consultar_leitos(limit=100)
-        except HttpClientError:
-            leitos = []
-            avisos.append(f"Leitos indisponíveis para {codigo}")
+        except HttpClientError as exc:
+            falha_leitos = exc
+            falhas.append(exc)
+            avisos.append(f"Leitos indisponíveis para {codigo}: {exc}")
 
         total_leitos_ex = sum(lt.existente or 0 for lt in leitos)
         total_leitos_sus = sum(lt.sus or 0 for lt in leitos)
@@ -569,11 +589,15 @@ async def comparar_municipios(
         rows.append(
             (
                 codigo,
-                format_number_br(float(len(estabelecimentos)), 0),
-                format_number_br(float(total_leitos_ex), 0),
-                format_number_br(float(total_leitos_sus), 0),
+                _total_ou_indisponivel(len(estabelecimentos), falha_estab),
+                _total_ou_indisponivel(total_leitos_ex, falha_leitos),
+                _total_ou_indisponivel(total_leitos_sus, falha_leitos),
             )
         )
+
+    # Todas as consultas falharam: uma tabela de "indisponível" não ajuda.
+    if len(falhas) == 2 * len(codigos_municipios):
+        return str(falhas[0])
 
     header = f"**Comparação de rede de saúde** ({len(codigos_municipios)} municípios)\n\n"
     result = header + markdown_table(
@@ -593,15 +617,6 @@ async def comparar_municipios(
 # ---------------------------------------------------------------------------
 # Epidemiologia — novas tools
 # ---------------------------------------------------------------------------
-
-_API_INFODENGUE_INDISPONIVEL = (
-    "A API do InfoDengue está indisponível ou retornou uma resposta inesperada. "
-    "Tente novamente mais tarde."
-)
-
-_API_INFOGRIPE_INDISPONIVEL = (
-    "A fonte de dados do InfoGripe (Fiocruz) está indisponível. Tente novamente mais tarde."
-)
 
 
 async def buscar_alertas_dengue(
@@ -668,7 +683,7 @@ async def buscar_alertas_dengue(
         )
     except HttpClientError as exc:
         logger.warning("buscar_alertas_dengue failed: %s", exc)
-        return _API_INFODENGUE_INDISPONIVEL
+        return str(exc)
 
     if not alertas:
         return (
@@ -715,7 +730,7 @@ async def buscar_situacao_gripe(ctx: Context) -> str:
         alertas = await client.buscar_situacao_gripe()
     except HttpClientError as exc:
         logger.warning("buscar_situacao_gripe failed: %s", exc)
-        return _API_INFOGRIPE_INDISPONIVEL
+        return str(exc)
 
     if not alertas:
         return "Nenhum dado de InfoGripe disponível no momento."

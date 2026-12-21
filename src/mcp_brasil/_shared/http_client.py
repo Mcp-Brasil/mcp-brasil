@@ -234,3 +234,66 @@ async def http_post(
                     continue
 
     raise HttpClientError(f"Request to {url} failed after {retries + 1} attempts") from last_error
+
+
+# --- Falha da fonte ≠ resultado vazio (issue #62) ----------------------------
+
+# Status em que repetir a chamada mais tarde costuma resolver.
+_TRANSIENT_STATUS_CODES = frozenset({408, 425, 429, 500, 502, 503, 504})
+
+
+def retry_hint(status_code: int | None) -> str:
+    """Dica curta, em PT-BR, sobre valer a pena tentar de novo.
+
+    ``None`` é falha sem resposta HTTP (timeout, conexão, JSON inválido ou
+    formato inesperado), que em geral é passageira.
+    """
+    if status_code is None or status_code in _TRANSIENT_STATUS_CODES:
+        return "Vale tentar de novo em alguns minutos."
+    if status_code in (401, 403):
+        return (
+            "A fonte recusou o acesso (chave de API inválida ou bloqueio do firewall "
+            "da fonte); repetir a mesma chamada não deve resolver."
+        )
+    return "Repetir a mesma chamada não deve resolver; confira os parâmetros."
+
+
+def source_failure(
+    fonte: str,
+    exc: HttpClientError,
+    *,
+    ausencia: str = "dados",
+) -> HttpClientError:
+    """Reembala uma falha de requisição com a fonte nomeada.
+
+    O texto diz qual fonte falhou, o que aconteceu, que isso não é ausência de
+    dados e se vale tentar de novo. Mantém o ``status_code`` original.
+
+    Args:
+        fonte: Nome e host da fonte (ex: "Senado (legis.senado.leg.br)").
+        exc: Erro original de ``http_get``/``http_post``.
+        ausencia: O que o usuário poderia achar que não existe (ex: "sanções").
+    """
+    return HttpClientError(
+        f"{fonte} indisponível: {exc}. Isso é falha da fonte, não ausência de {ausencia}. "
+        f"{retry_hint(exc.status_code)}",
+        status_code=exc.status_code,
+    )
+
+
+def unexpected_response(
+    fonte: str,
+    detalhe: str,
+    *,
+    ausencia: str = "dados",
+) -> HttpClientError:
+    """Erro para resposta 200 em formato que o cliente não reconhece.
+
+    Usado quando a fonte responde, mas sem o envelope esperado (página de
+    erro em JSON, mudança de formato da API). Sem isso o cliente devolveria
+    lista vazia e a tool diria "nenhum resultado".
+    """
+    return HttpClientError(
+        f"{fonte} devolveu uma resposta em formato inesperado ({detalhe}). "
+        f"Isso é falha da fonte, não ausência de {ausencia}. {retry_hint(None)}"
+    )

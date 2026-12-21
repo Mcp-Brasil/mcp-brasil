@@ -8,6 +8,10 @@ Endpoints:
     - /leitos                    → consultar_leitos
     - InfoDengue alertcity       → buscar_alertas_dengue
     - InfoGripe CSV              → buscar_situacao_gripe
+
+Failures (HTTP error, timeout, invalid JSON/CSV, unexpected payload) raise
+``HttpClientError`` with a message naming the source. Empty lists only when
+the source answered with no records (issue #62).
 """
 
 from __future__ import annotations
@@ -21,7 +25,14 @@ import logging
 import unicodedata
 from typing import Any
 
-from mcp_brasil._shared.http_client import create_client, http_get
+import httpx
+
+from mcp_brasil._shared.http_client import (
+    create_client,
+    http_get,
+    source_failure,
+    unexpected_response,
+)
 from mcp_brasil.exceptions import HttpClientError
 
 from .constants import (
@@ -51,13 +62,29 @@ from .schemas import (
 
 logger = logging.getLogger(__name__)
 
+FONTE_DATASUS = "API de dados abertos do Ministério da Saúde (apidadosabertos.saude.gov.br)"
+FONTE_INFODENGUE = "InfoDengue (info.dengue.mat.br)"
+FONTE_INFOGRIPE = "InfoGripe/Fiocruz (gitlab.procc.fiocruz.br)"
+
+
+async def _get_datasus(url: str, params: dict[str, Any] | None = None) -> Any:
+    """GET on the DataSUS API, re-raising failures with the source named."""
+    try:
+        return await http_get(url, params=params)
+    except HttpClientError as exc:
+        logger.warning("DataSUS API error (%s): %s", url, exc)
+        raise source_failure(FONTE_DATASUS, exc) from exc
+
 
 def _ensure_list(data: Any, url: str) -> list[dict[str, Any]]:
     """Extract a list of dicts from the API response.
 
     The DataSUS API returns either a list or a dict with a single key
-    containing the list (e.g. {"estabelecimentos": [...]}).
+    containing the list (e.g. {"estabelecimentos": [...]}). Empty body means
+    no records; any other shape is a source failure, not an empty result.
     """
+    if data is None:
+        return []
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
@@ -65,9 +92,10 @@ def _ensure_list(data: Any, url: str) -> list[dict[str, Any]]:
         for v in data.values():
             if isinstance(v, list):
                 return v
-        return []
-    raise HttpClientError(
-        f"Unexpected response from {url}: expected list/dict, got {type(data).__name__}"
+        chaves = ", ".join(sorted(data)[:5]) or "-"
+        raise unexpected_response(FONTE_DATASUS, f"{url}: objeto sem lista (chaves: {chaves})")
+    raise unexpected_response(
+        FONTE_DATASUS, f"{url}: esperava lista ou objeto, veio {type(data).__name__}"
     )
 
 
@@ -75,9 +103,7 @@ def _ensure_dict(data: Any, url: str) -> dict[str, Any]:
     """Validate that API response is a dict."""
     if isinstance(data, dict):
         return data
-    raise HttpClientError(
-        f"Unexpected response from {url}: expected dict, got {type(data).__name__}"
-    )
+    raise unexpected_response(FONTE_DATASUS, f"{url}: esperava objeto, veio {type(data).__name__}")
 
 
 def _parse_estabelecimento(raw: dict[str, Any]) -> Estabelecimento:
@@ -145,7 +171,7 @@ async def buscar_estabelecimentos(
     if status is not None:
         params["status"] = status
 
-    raw = await http_get(ESTABELECIMENTOS_URL, params=params)
+    raw = await _get_datasus(ESTABELECIMENTOS_URL, params=params)
     data = _ensure_list(raw, ESTABELECIMENTOS_URL)
     return [_parse_estabelecimento(item) for item in data]
 
@@ -155,7 +181,7 @@ async def listar_tipos_estabelecimento() -> list[TipoEstabelecimento]:
 
     API: GET /tipodeestabelecimento
     """
-    raw = await http_get(TIPOS_URL)
+    raw = await _get_datasus(TIPOS_URL)
     data = _ensure_list(raw, TIPOS_URL)
     return [_parse_tipo(item) for item in data]
 
@@ -178,7 +204,7 @@ async def consultar_leitos(
         "offset": offset,
     }
 
-    raw = await http_get(LEITOS_URL, params=params)
+    raw = await _get_datasus(LEITOS_URL, params=params)
     data = _ensure_list(raw, LEITOS_URL)
     return [_parse_leito(item) for item in data]
 
@@ -215,7 +241,12 @@ async def buscar_estabelecimento_por_cnes(cnes: str) -> EstabelecimentoDetalhe |
         cnes: CNES code (7 digits).
     """
     url = f"{ESTABELECIMENTOS_URL}/{cnes}"
-    raw = await http_get(url)
+    try:
+        raw = await _get_datasus(url)
+    except HttpClientError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
     if not raw:
         return None
     data = _ensure_dict(raw, url)
@@ -254,7 +285,7 @@ async def buscar_estabelecimentos_por_tipo(
     if codigo_uf:
         params["codigo_uf"] = codigo_uf
 
-    raw = await http_get(ESTABELECIMENTOS_URL, params=params)
+    raw = await _get_datasus(ESTABELECIMENTOS_URL, params=params)
     data = _ensure_list(raw, ESTABELECIMENTOS_URL)
     return [_parse_estabelecimento(item) for item in data]
 
@@ -358,9 +389,19 @@ async def buscar_alertas_dengue(
         "ey_end": ey_end,
     }
 
-    raw = await http_get(INFODENGUE_API_BASE, params=params)
-    if not isinstance(raw, list):
+    try:
+        raw = await http_get(INFODENGUE_API_BASE, params=params)
+    except HttpClientError as exc:
+        logger.warning("InfoDengue API error: %s", exc)
+        raise source_failure(FONTE_INFODENGUE, exc, ausencia="alertas") from exc
+    if raw is None:
         return []
+    if not isinstance(raw, list):
+        raise unexpected_response(
+            FONTE_INFODENGUE,
+            f"alertcity: esperava lista, veio {type(raw).__name__}: {str(raw)[:200]}",
+            ausencia="alertas",
+        )
 
     results: list[AlertaDengue] = []
     for item in raw:
@@ -403,11 +444,31 @@ async def buscar_situacao_gripe() -> list[AlertaGripe]:
         try:
             response = await http_client.get(INFOGRIPE_ALERTA_URL)
             response.raise_for_status()
-        except Exception as exc:
-            raise HttpClientError(f"Request to InfoGripe failed: {exc}") from exc
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            raise source_failure(
+                FONTE_INFOGRIPE,
+                HttpClientError(f"HTTP {status} em {INFOGRIPE_ALERTA_URL}", status_code=status),
+                ausencia="dados de SRAG",
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise source_failure(
+                FONTE_INFOGRIPE,
+                HttpClientError(f"{type(exc).__name__} em {INFOGRIPE_ALERTA_URL}"),
+                ausencia="dados de SRAG",
+            ) from exc
 
     text = response.text
     reader = csv.DictReader(io.StringIO(text))
+    # Página HTML (login, bloqueio) ou CSV com colunas novas viraria linhas sem
+    # UF; sem a coluna de UF não há como ler a situação, então é falha da fonte.
+    colunas = set(reader.fieldnames or [])
+    if not colunas & {"UF", "uf"}:
+        raise unexpected_response(
+            FONTE_INFOGRIPE,
+            "o arquivo não é o CSV esperado (sem a coluna UF)",
+            ausencia="dados de SRAG",
+        )
 
     results: list[AlertaGripe] = []
     for row in reader:
