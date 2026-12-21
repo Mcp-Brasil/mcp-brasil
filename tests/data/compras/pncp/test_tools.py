@@ -16,8 +16,6 @@ from mcp_brasil.data.compras.pncp.schemas import (
     ContratacaoResultado,
     Contrato,
     ContratoResultado,
-    Fornecedor,
-    FornecedorResultado,
     InstrumentoCobranca,
     InstrumentoCobrancaResultado,
     OrgaoContratante,
@@ -249,54 +247,6 @@ class TestBuscarAtas:
 
 
 # ---------------------------------------------------------------------------
-# consultar_fornecedor
-# ---------------------------------------------------------------------------
-
-
-class TestConsultarFornecedor:
-    @pytest.mark.asyncio
-    async def test_formats_results(self) -> None:
-        mock_data = FornecedorResultado(
-            total=1,
-            fornecedores=[
-                Fornecedor(
-                    cnpj="12345678000199",
-                    razao_social="Empresa Teste LTDA",
-                    nome_fantasia="Teste Corp",
-                    municipio="São Paulo",
-                    uf="SP",
-                    porte="Médio",
-                    data_abertura="2010-05-20",
-                ),
-            ],
-        )
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.consultar_fornecedor",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools.consultar_fornecedor("12345678000199", ctx)
-        assert "Empresa Teste LTDA" in result
-        assert "12345678000199" in result
-        assert "Teste Corp" in result
-        assert "São Paulo" in result
-        assert "SP" in result
-        assert "Médio" in result
-        assert "2010-05-20" in result
-
-    @pytest.mark.asyncio
-    async def test_empty_results(self) -> None:
-        mock_data = FornecedorResultado(total=0, fornecedores=[])
-        ctx = _mock_ctx()
-        with patch(
-            f"{CLIENT_MODULE}.consultar_fornecedor",
-            new_callable=AsyncMock,
-            return_value=mock_data,
-        ):
-            result = await tools.consultar_fornecedor("00000000000000", ctx)
-        assert "Nenhum fornecedor encontrado" in result
-        assert "00000000000000" in result
 
 
 # ---------------------------------------------------------------------------
@@ -790,3 +740,98 @@ class TestBuscarInstrumentosCobranca:
         ):
             result = await tools.buscar_instrumentos_cobranca("20240101", "20260101", ctx)
         assert "Erro de validação" in result
+
+
+# ---------------------------------------------------------------------------
+# Issue #23 — formato atual da API
+# ---------------------------------------------------------------------------
+
+
+class TestFormatoAtualIssue23:
+    @pytest.mark.asyncio
+    async def test_ata_sem_fornecedor_nem_valor_nao_mostra_na(self) -> None:
+        mock_data = AtaResultado(
+            total=1,
+            atas=[
+                AtaRegistroPreco(
+                    orgao_cnpj="02618132000107",
+                    orgao_nome="CONSORCIO PUBLICO DA REGIAO POLINORTE",
+                    numero_ata="000058",
+                    objeto="Processo: 0000592024",
+                    vigencia_inicio="2024-07-11",
+                    vigencia_fim="2026-07-10",
+                    situacao="Ativa",
+                )
+            ],
+        )
+        with patch(f"{CLIENT_MODULE}.buscar_atas", new_callable=AsyncMock, return_value=mock_data):
+            result = await tools.buscar_atas("20261201", "20261202", _mock_ctx())
+        assert "CONSORCIO PUBLICO DA REGIAO POLINORTE (02618132000107)" in result
+        assert "**Situação:** Ativa" in result
+        assert "Fornecedor" not in result
+        assert "Valor total" not in result
+
+    @pytest.mark.asyncio
+    async def test_orgao_sem_local_nao_mostra_na(self) -> None:
+        mock_data = OrgaoResultado(
+            total=1,
+            orgaos=[
+                OrgaoContratante(
+                    cnpj="00394460000141",
+                    razao_social="MINISTERIO DA FAZENDA",
+                    esfera="Federal",
+                    poder="Executivo",
+                )
+            ],
+        )
+        with patch(
+            f"{CLIENT_MODULE}.consultar_orgao", new_callable=AsyncMock, return_value=mock_data
+        ):
+            result = await tools.consultar_orgao("00394460000141", _mock_ctx())
+        assert "MINISTERIO DA FAZENDA" in result
+        assert "Local" not in result
+
+    @pytest.mark.asyncio
+    async def test_detalhe_nao_encontrado(self) -> None:
+        with patch(
+            f"{CLIENT_MODULE}.consultar_contratacao_detalhe",
+            new_callable=AsyncMock,
+            return_value=None,
+        ):
+            result = await tools.consultar_contratacao_detalhe(
+                "00497560000101", 2026, 999999, _mock_ctx()
+            )
+        assert "não encontrada" in result
+
+
+class TestFiltroTextoIssue23:
+    @pytest.mark.asyncio
+    async def test_vazio_com_filtro_diz_quanto_examinou(self) -> None:
+        """'Nenhum resultado' com filtro local não pode parecer ausência no período."""
+        mock_data = ContratoResultado(total=0, contratos=[], examinados=50, total_fonte=157537)
+        with patch(
+            f"{CLIENT_MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=mock_data
+        ):
+            result = await tools.buscar_contratos(
+                "2025-06-01", "2025-06-30", _mock_ctx(), texto="tecnologia"
+            )
+        assert "50 registros examinados" in result
+        assert "157537" in result
+        assert "pagina=2" in result
+
+    @pytest.mark.asyncio
+    async def test_rodape_com_filtro_aponta_proxima_pagina(self) -> None:
+        mock_data = ContratoResultado(
+            total=1,
+            contratos=[Contrato(objeto="Serviço de tecnologia", orgao_nome="Órgão X")],
+            examinados=50,
+            total_fonte=120,
+        )
+        with patch(
+            f"{CLIENT_MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=mock_data
+        ):
+            result = await tools.buscar_contratos(
+                "2025-06-01", "2025-06-30", _mock_ctx(), texto="tecnologia", pagina=2
+            )
+        assert "entre 50 de 120 registros" in result
+        assert "pagina=3" in result

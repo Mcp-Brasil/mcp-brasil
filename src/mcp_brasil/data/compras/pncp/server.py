@@ -20,7 +20,6 @@ from .tools import (
     buscar_pca_atualizacao,
     buscar_pca_usuario,
     consultar_contratacao_detalhe,
-    consultar_fornecedor,
     consultar_orgao,
 )
 
@@ -30,7 +29,9 @@ mcp = FastMCP("pncp")
 mcp.tool(buscar_contratacoes, tags={"busca", "contratacoes", "licitacoes"})
 mcp.tool(buscar_contratos, tags={"busca", "contratos", "compras"})
 mcp.tool(buscar_atas, tags={"busca", "atas", "registro-preco"})
-mcp.tool(consultar_fornecedor, tags={"consulta", "fornecedores", "compras"})
+# consultar_fornecedor não é registrada: a API de consulta do PNCP não tem
+# endpoint de fornecedores (o /v1/fornecedores não existe na OpenAPI). O
+# cadastro de fornecedor fica em compras_dadosabertos_consultar_fornecedor.
 mcp.tool(consultar_orgao, tags={"consulta", "orgaos", "compras"})
 
 # Tools — propostas abertas e atualizações

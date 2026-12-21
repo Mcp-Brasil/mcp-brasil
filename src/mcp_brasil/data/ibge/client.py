@@ -14,6 +14,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from mcp_brasil._shared.http_client import http_get
@@ -28,6 +29,8 @@ from .constants import (
 )
 from .schemas import (
     AgregadoValor,
+    CnaeNivel,
+    CnaeRef,
     CnaeSecao,
     CnaeSubclasse,
     Estado,
@@ -208,15 +211,113 @@ async def buscar_malha_metadados(codigo: str) -> MalhaMetadados:
     )
 
 
-async def buscar_cnae_subclasse(codigo: str) -> CnaeSubclasse:
+# Nível da CNAE pelo tamanho do código só com dígitos (seção é uma letra A-U).
+CNAE_NIVEIS: dict[int, tuple[str, str, str | None]] = {
+    # tamanho: (nível, endpoint, endpoint dos filhos)
+    2: ("divisao", "divisoes", "grupos"),
+    3: ("grupo", "grupos", "classes"),
+    5: ("classe", "classes", "subclasses"),
+    7: ("subclasse", "subclasses", None),
+}
+_CNAE_PAIS = ("classe", "grupo", "divisao", "secao")
+
+
+def normalizar_codigo_cnae(codigo: str) -> str:
+    """Normalize a CNAE code: "81.22-2" → "81222", "6201-5/01" → "6201501", "j" → "J".
+
+    Raises:
+        ValueError: if the code is not a section letter nor 2, 3, 5 or 7 digits.
+    """
+    bruto = codigo.strip()
+    if re.fullmatch(r"[A-Za-z]", bruto):
+        return bruto.upper()
+    digitos = re.sub(r"\D", "", bruto)
+    if len(digitos) not in CNAE_NIVEIS:
+        raise ValueError(
+            f"Código CNAE inválido: '{codigo}'. Use a letra da seção (ex.: N) ou "
+            "2 dígitos (divisão, ex.: 81), 3 (grupo, ex.: 812), 5 (classe, ex.: 81.22-2) "
+            "ou 7 (subclasse, ex.: 8122-2/00)."
+        )
+    return digitos
+
+
+def _cnae_hierarquia(raw: dict[str, Any]) -> list[CnaeRef]:
+    """Walk the nested parents (classe → grupo → divisao → secao), top-down."""
+    refs: list[CnaeRef] = []
+    atual: Any = raw
+    while isinstance(atual, dict):
+        pai = next(
+            ((nome, atual[nome]) for nome in _CNAE_PAIS if isinstance(atual.get(nome), dict)),
+            None,
+        )
+        if pai is None:
+            break
+        nome, atual = pai
+        refs.append(
+            CnaeRef(nivel=nome, id=str(atual.get("id", "")), descricao=atual.get("descricao", ""))
+        )
+    return list(reversed(refs))
+
+
+async def buscar_cnae_nivel(codigo: str) -> CnaeNivel | None:
+    """Fetch a CNAE section, division, group or class with parents and children.
+
+    API: GET /v2/cnae/{secoes|divisoes|grupos|classes}/{codigo} (+ /{filhos})
+
+    Args:
+        codigo: Normalized code (see ``normalizar_codigo_cnae``), not a subclass.
+
+    Returns:
+        CnaeNivel, or None when the IBGE answers ``[]`` (code does not exist).
+    """
+    if codigo.isalpha():
+        nivel, endpoint, filhos = "secao", "secoes", "divisoes"
+    else:
+        nivel, endpoint, filhos_opt = CNAE_NIVEIS[len(codigo)]
+        if filhos_opt is None:
+            raise ValueError("Use buscar_cnae_subclasse para códigos de 7 dígitos.")
+        filhos = filhos_opt
+
+    data = await http_get(f"{CNAE_URL}/{endpoint}/{codigo}")
+    if not isinstance(data, dict) or not data.get("id"):
+        # O IBGE responde 200 com [] para código inexistente.
+        return None
+    lista = await http_get(f"{CNAE_URL}/{endpoint}/{codigo}/{filhos}")
+    nivel_filho = {"divisoes": "divisao", "grupos": "grupo", "classes": "classe"}.get(
+        filhos, "subclasse"
+    )
+    subniveis = [
+        CnaeRef(nivel=nivel_filho, id=str(f.get("id", "")), descricao=f.get("descricao", ""))
+        for f in (lista if isinstance(lista, list) else [])
+        if isinstance(f, dict)
+    ]
+    return CnaeNivel(
+        nivel=nivel,
+        id=str(data["id"]),
+        descricao=data.get("descricao", ""),
+        hierarquia=_cnae_hierarquia(data),
+        subniveis=subniveis,
+        observacoes=[
+            o.strip() for o in data.get("observacoes", []) if isinstance(o, str) and o.strip()
+        ],
+    )
+
+
+async def buscar_cnae_subclasse(codigo: str) -> CnaeSubclasse | None:
     """Fetch CNAE subclass details with full hierarchy.
 
     API: GET /v2/cnae/subclasses/{codigo}
 
     Args:
         codigo: CNAE code (e.g. "9430800", "6201501").
+
+    Returns:
+        CnaeSubclasse, or None when the IBGE answers ``[]`` (issue #61: it does
+        that for any code that is not an existing 7-digit subclass).
     """
-    data: dict[str, Any] = await http_get(f"{CNAE_URL}/subclasses/{codigo}")
+    data = await http_get(f"{CNAE_URL}/subclasses/{codigo}")
+    if not isinstance(data, dict) or not data.get("id"):
+        return None
 
     classe = data.get("classe", {})
     grupo = classe.get("grupo", {})

@@ -1,94 +1,209 @@
 """HTTP client for the DOU (Diário Oficial da União) via Imprensa Nacional.
 
-Endpoints:
-    - /consulta/-/buscar/dou  → buscar_dou (full-text search via HTML scraping)
-    - /en/web/dou/-/{url}     → ler_publicacao_dou (article content)
+Source: the Imprensa Nacional search portal (pesquisa.in.gov.br), the only
+public full-text search left after www.in.gov.br started redirecting every
+path to the gov.br/imprensanacional home page (issue #22).
 
-Note: The search endpoint returns HTML with embedded JSON in a <script> tag.
-Approach based on Ro-dou project (https://github.com/gestaogovbr/Ro-dou).
+Endpoints:
+    - POST /core/consulta.action   → buscar_dou (full-text search, HTML)
+    - GET  /core/jornalList.action → listar_edicoes (editions of a date, HTML)
+
+The portal indexes edition *pages*, not individual acts: each hit is
+"Seção 1, edição 238 de 18/12/2026, página 397" plus a text excerpt, with a
+link to the page viewer. It shows 10 hits per page and keeps the query in a
+session cookie, so pages > 1 need the first request in the same client.
+
+Failures (HTTP error, timeout, page without the expected markers) raise
+``HttpClientError``; an empty result only comes from the portal's own
+"Nenhum item encontrado" message.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
+import html as html_lib
 import logging
 import re
-from typing import Any
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 
-from mcp_brasil._shared.http_client import create_client, http_get
+from mcp_brasil._shared.http_client import create_client
 from mcp_brasil.exceptions import HttpClientError
 
-from .constants import DOU_ARTICLE_URL, DOU_PERIODS, DOU_SEARCH_URL, DOU_SECTIONS
-from .schemas import PublicacaoDOU, ResultadoDOU
+from .constants import (
+    DOU_EDICOES_URL,
+    DOU_PAGINA_URL,
+    DOU_PERIODS,
+    DOU_RESULTADOS_POR_PAGINA,
+    DOU_SEARCH_URL,
+    DOU_SECTIONS,
+)
+from .schemas import EdicaoDOU, PublicacaoDOU, ResultadoDOU
 
 logger = logging.getLogger(__name__)
 
-# Script tag ID containing the search results JSON
-_SCRIPT_TAG_ID = "_br_com_seatecnologia_in_buscadou_BuscaDouPortlet_params"
+_FUSO = ZoneInfo("America/Sao_Paulo")
+_TIMEOUT = 40.0
 
-# Regex to extract JSON content from the script tag
-_SCRIPT_RE = re.compile(
-    rf'<script[^>]+id="{_SCRIPT_TAG_ID}"[^>]*>(.*?)</script>',
-    re.DOTALL,
-)
-
-# Headers to mimic browser requests (in.gov.br blocks bare API calls)
-_DOU_HEADERS = {
+_HEADERS = {
     "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-    "Referer": "https://www.in.gov.br/consulta",
-    "Cache-Control": "no-cache",
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
+    ),
 }
 
+_TOTAL_RE = re.compile(r"([\d.]+)\s+(?:item|itens)\s+encontrados?")
+# O portal fica atrás de um WAF (F5) que às vezes devolve esta página curta.
+_WAF_REJEITADO = "Request Rejected"
+_WAF_TENTATIVAS = 3
+_WAF_ESPERA = 2.0
+_VAZIO_BUSCA = "Nenhum item encontrado"
+_VAZIO_EDICOES = "Nenhum registro encontrado"
+_HIT_RE = re.compile(
+    r"<a[^>]*class=\"titulo_jornal\"[^>]*href='\.\./jsp/visualiza/index\.jsp\?"
+    r"jornal=(?P<jornal>\d+)&amp;pagina=(?P<pagina>\d+)&amp;data=(?P<data>[\d/]+)'>"
+    r"(?P<titulo>.*?)</a>\s*</nav>(?P<trecho>.*?)</td>",
+    re.DOTALL,
+)
+_EDICAO_RE = re.compile(
+    r"index\.jsp\?jornal=(?P<jornal>\d+)&pagina=1&data=(?P<data>[\d/]+)"
+    r"&totalArquivos=(?P<paginas>\d+)'\);\">\s*(?P<texto>[^<]*?)\s*</a>",
+)
+_TITULO_RE = re.compile(r"^(?P<nome>.*?)\s+Edição nr\s+(?P<edicao>\S+)\s+de\s+[\d/]+")
 
-def _to_dmy(date_str: str) -> str:
-    """Convert YYYY-MM-DD → dd-mm-yyyy for the DOU API."""
-    if "-" in date_str and len(date_str) == 10 and date_str[4] == "-":
-        y, m, d = date_str.split("-")
-        return f"{d}-{m}-{y}"
-    return date_str
+
+def _hoje() -> date:
+    return datetime.now(_FUSO).date()
 
 
-def _parse_publicacao(item: dict[str, Any]) -> PublicacaoDOU:
-    """Parse a single DOU search result item into a PublicacaoDOU."""
-    return PublicacaoDOU(
-        titulo=item.get("title") or item.get("titulo"),
-        resumo=item.get("abstract") or item.get("resumo"),
-        url_titulo=item.get("urlTitle") or item.get("url_titulo"),
-        orgao=item.get("pubName") or item.get("orgao"),
-        tipo_publicacao=item.get("artType") or item.get("tipo_publicacao"),
-        secao=item.get("pubType") or item.get("secao"),
-        data_publicacao=item.get("pubDate") or item.get("data_publicacao"),
-        edicao=item.get("numberPage") or item.get("edicao"),
-        pagina=item.get("pageNumber") or item.get("pagina"),
-        conteudo=item.get("content") or item.get("conteudo"),
-        assinante=item.get("assina") or item.get("assinante"),
-        cargo_assinante=item.get("cargo") or item.get("cargo_assinante"),
+def _texto(fragmento: str) -> str:
+    """HTML fragment → plain text (tags out, entities decoded, spaces collapsed)."""
+    sem_tags = re.sub(r"<[^>]+>", " ", fragmento)
+    return re.sub(r"\s+", " ", html_lib.unescape(sem_tags)).strip()
+
+
+def _parse_data(valor: str) -> date:
+    """Accept YYYY-MM-DD or DD/MM/YYYY."""
+    for formato in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(valor.strip(), formato).date()
+        except ValueError:
+            continue
+    raise ValueError(f"Data inválida: '{valor}'. Use o formato AAAA-MM-DD.")
+
+
+def resolver_periodo(
+    periodo: str,
+    data_inicio: str | None = None,
+    data_fim: str | None = None,
+    hoje: date | None = None,
+) -> tuple[date, date, str | None]:
+    """Turn the tool's period arguments into a (start, end, warning) range.
+
+    The portal only searches inside a single calendar year, so a range that
+    crosses January 1st is cut to the end date's year, with a warning.
+    """
+    hoje = hoje or _hoje()
+    if data_inicio and data_fim:
+        inicio, fim = _parse_data(data_inicio), _parse_data(data_fim)
+    elif data_inicio or data_fim:
+        unica = _parse_data(data_inicio or data_fim or "")
+        inicio = fim = unica
+    else:
+        chave = periodo.upper()
+        if chave not in DOU_PERIODS and chave != "PERSONALIZADO":
+            raise ValueError(f"Período inválido: '{periodo}'. Use DIA, SEMANA, MES ou ANO.")
+        dias = DOU_PERIODS.get(chave)
+        fim = hoje
+        inicio = date(hoje.year, 1, 1) if dias is None else hoje - timedelta(days=dias)
+
+    if inicio > fim:
+        inicio, fim = fim, inicio
+    aviso = None
+    if inicio.year != fim.year:
+        aviso = (
+            f"O portal de pesquisa da Imprensa Nacional só busca dentro de um mesmo ano; "
+            f"o período foi limitado a 01/01/{fim.year} a {fim:%d/%m/%Y}."
+        )
+        inicio = date(fim.year, 1, 1)
+    return inicio, fim, aviso
+
+
+def _montar_consulta(termo: str, orgao: str | None, tipo_publicacao: str | None) -> str:
+    partes = [termo.strip()] if termo and termo.strip() not in ("", "*") else []
+    for extra in (orgao, tipo_publicacao):
+        if extra and extra.strip():
+            texto = extra.strip()
+            partes.append(texto if texto.startswith('"') else f'"{texto}"')
+    return " ".join(partes)
+
+
+def _url_pagina(jornal: str, pagina: str | int, data_br: str) -> str:
+    return f"{DOU_PAGINA_URL}?jornal={jornal}&pagina={pagina}&data={data_br}"
+
+
+def _parse_busca(html: str) -> ResultadoDOU:
+    """Parse the consulta.action results page."""
+    if _VAZIO_BUSCA in html:
+        return ResultadoDOU(total=0, publicacoes=[])
+    total_match = _TOTAL_RE.search(html)
+    if not total_match:
+        raise HttpClientError(
+            f"Busca DOU indisponível: {DOU_SEARCH_URL} respondeu sem a lista de "
+            "resultados esperada. O portal de pesquisa da Imprensa Nacional pode ter mudado."
+        )
+    total = int(total_match.group(1).replace(".", ""))
+    publicacoes: list[PublicacaoDOU] = []
+    for m in _HIT_RE.finditer(html):
+        titulo = _texto(m.group("titulo"))
+        nome_edicao = _TITULO_RE.match(titulo)
+        trecho = _texto(m.group("trecho")).strip(". ").strip()
+        publicacoes.append(
+            PublicacaoDOU(
+                titulo=titulo,
+                resumo=trecho or None,
+                secao=nome_edicao.group("nome") if nome_edicao else None,
+                edicao=nome_edicao.group("edicao") if nome_edicao else None,
+                data_publicacao=m.group("data"),
+                pagina=m.group("pagina"),
+                url=_url_pagina(m.group("jornal"), m.group("pagina"), m.group("data")),
+            )
+        )
+    return ResultadoDOU(total=total, publicacoes=publicacoes)
+
+
+async def _requisitar(client: httpx.AsyncClient, metodo: str, url: str, **kwargs: object) -> str:
+    """Request with retries when the portal's WAF rejects the call."""
+    for tentativa in range(_WAF_TENTATIVAS):
+        response = await client.request(metodo, url, **kwargs)  # type: ignore[arg-type]
+        response.raise_for_status()
+        if _WAF_REJEITADO not in response.text[:2000]:
+            return response.text
+        logger.warning("DOU: WAF rejeitou a requisição (tentativa %d)", tentativa + 1)
+        if tentativa + 1 < _WAF_TENTATIVAS:
+            await asyncio.sleep(_WAF_ESPERA * (tentativa + 1))
+    raise HttpClientError(
+        f"Busca DOU indisponível: o firewall do portal de pesquisa da Imprensa Nacional "
+        f'({url}) rejeitou a requisição {_WAF_TENTATIVAS} vezes ("Request Rejected"). '
+        "Tente novamente em alguns minutos."
     )
 
 
-def _extract_json_from_html(html: str) -> dict[str, Any]:
-    """Extract search results JSON from the DOU HTML response.
-
-    The in.gov.br search page embeds results in a <script> tag with a
-    known ID. This function extracts and parses that JSON.
-    """
-    match = _SCRIPT_RE.search(html)
-    if not match:
-        logger.warning("DOU script tag '%s' not found in response", _SCRIPT_TAG_ID)
-        return {}
-
-    raw = match.group(1).strip()
-    if not raw:
-        return {}
-
-    try:
-        result: dict[str, Any] = json.loads(raw)
-        return result
-    except json.JSONDecodeError as exc:
-        logger.warning("Failed to parse DOU embedded JSON: %s", exc)
-        return {}
+def _erro_conexao(url: str, exc: Exception) -> HttpClientError:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return HttpClientError(
+            f"Busca DOU indisponível (HTTP {status} em {url}). O portal de pesquisa "
+            "da Imprensa Nacional pode estar fora do ar. Tente novamente mais tarde.",
+            status_code=status,
+        )
+    return HttpClientError(
+        f"Busca DOU indisponível (falha de conexão com {url}: {type(exc).__name__}). "
+        "Tente novamente mais tarde."
+    )
 
 
 async def buscar_dou(
@@ -101,111 +216,103 @@ async def buscar_dou(
     tipo_publicacao: str | None = None,
     campo: str = "TUDO",
     pagina: int = 0,
-    tamanho: int = 20,
+    tamanho: int = DOU_RESULTADOS_POR_PAGINA,
 ) -> ResultadoDOU:
-    """Search DOU publications via Imprensa Nacional.
-
-    The search endpoint returns HTML with embedded JSON.
+    """Full-text search in the DOU pages.
 
     Args:
-        termo: Search keyword.
-        secao: DOU section (SECAO_1, SECAO_2, SECAO_3, EDICAO_EXTRA, TODOS).
-        periodo: Time period (DIA, SEMANA, MES, ANO, PERSONALIZADO).
-        data_inicio: Start date YYYY-MM-DD (for PERSONALIZADO period).
-        data_fim: End date YYYY-MM-DD (for PERSONALIZADO period).
-        orgao: Publishing body name filter.
-        tipo_publicacao: Publication type (Decreto, Portaria, etc.).
-        campo: Search field (TUDO, TITULO, CONTEUDO).
-        pagina: Page number (0-indexed).
-        tamanho: Results per page (default 20).
+        termo: Search text. Quote it for an exact phrase.
+        secao: SECAO_1, SECAO_2, SECAO_3, EDICAO_EXTRA or TODOS.
+        periodo: DIA, SEMANA, MES or ANO (ignored when dates are given).
+        data_inicio: Start date YYYY-MM-DD.
+        data_fim: End date YYYY-MM-DD.
+        orgao: Publishing body; added to the query as an exact phrase.
+        tipo_publicacao: Act type (Portaria, Decreto...); added as a phrase.
+        campo: Kept for compatibility; the portal always searches the full text.
+        pagina: Result page, 0-indexed (10 hits per page, fixed by the portal).
+        tamanho: Kept for compatibility; the portal returns 10 hits per page.
     """
-    # Map section/period names to API codes
-    secao_code = DOU_SECTIONS.get(secao, secao)
-    periodo_code = DOU_PERIODS.get(periodo, periodo.lower())
+    del campo, tamanho  # o portal não oferece esses filtros
+    consulta = _montar_consulta(termo, orgao, tipo_publicacao)
+    if not consulta:
+        raise ValueError("Informe um termo de busca, órgão ou tipo de publicação.")
+    jornais = DOU_SECTIONS.get(secao.upper())
+    if jornais is None:
+        opcoes = ", ".join(DOU_SECTIONS)
+        raise ValueError(f"Seção inválida: '{secao}'. Use {opcoes}.")
+    inicio, fim, aviso = resolver_periodo(periodo, data_inicio, data_fim)
 
-    params: dict[str, str] = {
-        "q": termo,
-        "s": secao_code,
-        "exactDate": periodo_code,
-        "sortType": "0",
-        "delta": str(tamanho),
-        "currentPage": str(pagina),
+    form = {
+        "edicao.txtPesquisa": consulta,
+        "edicao.jornal": jornais,
+        "edicao.dtInicio": f"{inicio:%d/%m}",
+        "edicao.dtFim": f"{fim:%d/%m}",
+        "edicao.ano": str(fim.year),
+        "edicao.paginaAtual": "1",
     }
-
-    if data_inicio and data_fim:
-        params["exactDate"] = "personalizado"
-        # API expects dd-mm-yyyy format
-        params["publishFrom"] = _to_dmy(data_inicio)
-        params["publishTo"] = _to_dmy(data_fim)
-
-    if orgao:
-        params["orgPrin"] = orgao
-
-    if tipo_publicacao:
-        params["artType"] = tipo_publicacao
-
-    if campo != "TUDO":
-        params["searchType"] = campo
-
     try:
-        async with create_client(headers=_DOU_HEADERS) as client:
-            response = await client.get(DOU_SEARCH_URL, params=params)
-            response.raise_for_status()
-            html = response.text
-            url_final = str(response.url)
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        logger.warning("DOU search HTTP %d for '%s': %s", status, termo, exc)
-        raise HttpClientError(
-            f"Busca DOU indisponível (HTTP {status} em {DOU_SEARCH_URL}). "
-            "O portal in.gov.br pode estar fora do ar ou ter desativado "
-            "o endpoint de consulta. Tente novamente mais tarde."
-        ) from exc
-    except (httpx.TimeoutException, httpx.ConnectError) as exc:
-        logger.warning("DOU search connection error for '%s': %s", termo, exc)
-        raise HttpClientError(
-            "Busca DOU indisponível "
-            f"(falha de conexão com {DOU_SEARCH_URL}: {type(exc).__name__}). "
-            "Tente novamente mais tarde."
-        ) from exc
+        async with create_client(timeout=_TIMEOUT, headers=_HEADERS) as client:
+            html = await _requisitar(client, "POST", DOU_SEARCH_URL, data=dict(form))
+            if pagina > 0 and _VAZIO_BUSCA not in html:
+                # O portal guarda a consulta na sessão (cookie) e pagina sobre ela.
+                form["edicao.paginaAtual"] = str(pagina + 1)
+                html = await _requisitar(client, "POST", DOU_SEARCH_URL, data=dict(form))
+    except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError) as exc:
+        logger.warning("DOU search failed for '%s': %s", consulta, exc)
+        raise _erro_conexao(DOU_SEARCH_URL, exc) from exc
 
-    if not _SCRIPT_RE.search(html):
-        # A página respondeu 200 mas sem o JSON de resultados: o portal mudou ou
-        # redirecionou a busca (hoje cai na home da Imprensa Nacional). Isso é
-        # indisponibilidade da fonte, não uma busca sem resultados (issue #22).
-        logger.warning("DOU search returned no embedded results (final URL %s)", url_final)
+    resultado = _parse_busca(html)
+    if resultado.total and not resultado.publicacoes and pagina == 0:
         raise HttpClientError(
-            f"Busca DOU indisponível: {DOU_SEARCH_URL} respondeu sem os resultados "
-            f"esperados (URL final: {url_final}). O portal in.gov.br pode ter "
-            "mudado ou desativado o endpoint de consulta."
+            f"Busca DOU indisponível: {DOU_SEARCH_URL} informou {resultado.total} resultados "
+            "mas a lista veio num formato desconhecido. O portal pode ter mudado."
         )
-
-    data = _extract_json_from_html(html)
-    if not data:
-        return ResultadoDOU(total=0, publicacoes=[])
-
-    items = data.get("jsonArray", [])
-    total = data.get("total", len(items))
-
-    publicacoes = [_parse_publicacao(item) for item in items]
-    return ResultadoDOU(total=total, publicacoes=publicacoes)
+    resultado.aviso = aviso
+    return resultado
 
 
-async def ler_publicacao_dou(url_titulo: str) -> PublicacaoDOU | None:
-    """Read full content of a DOU publication by its urlTitle.
+def _parse_edicoes(html: str) -> list[EdicaoDOU]:
+    if _VAZIO_EDICOES in html:
+        return []
+    if not _TOTAL_RE.search(html):
+        raise HttpClientError(
+            f"Lista de edições do DOU indisponível: {DOU_EDICOES_URL} respondeu sem a "
+            "tabela esperada. O portal de pesquisa da Imprensa Nacional pode ter mudado."
+        )
+    edicoes: dict[str, EdicaoDOU] = {}
+    textos: dict[str, list[str]] = {}
+    for m in _EDICAO_RE.finditer(html):
+        jornal = m.group("jornal")
+        textos.setdefault(jornal, []).append(m.group("texto").strip())
+        if jornal not in edicoes:
+            edicoes[jornal] = EdicaoDOU(
+                jornal=jornal,
+                nome="",
+                data=m.group("data"),
+                paginas=int(m.group("paginas")),
+                url=_url_pagina(jornal, 1, m.group("data")),
+            )
+    for jornal, edicao in edicoes.items():
+        # Colunas da linha: nome do jornal, nº da edição, data, nº de páginas.
+        colunas = textos[jornal]
+        edicao.nome = colunas[0] if colunas else jornal
+        edicao.edicao = colunas[1] if len(colunas) > 1 else None
+    return list(edicoes.values())
 
-    Args:
-        url_titulo: The urlTitle identifier from search results.
-    """
-    url = f"{DOU_ARTICLE_URL}/{url_titulo}"
 
+async def listar_edicoes(data: str) -> list[EdicaoDOU]:
+    """List the DOU editions (sections and extra editions) published on a date."""
+    dia = _parse_data(data)
+    params = {
+        "edicao.dtInicio": f"{dia:%d/%m}",
+        "edicao.dtFim": f"{dia:%d/%m}",
+        "edicao.ano": str(dia.year),
+        "d-7825134-p": "1",
+    }
     try:
-        data: dict[str, Any] = await http_get(url, headers=_DOU_HEADERS)
-    except HttpClientError as exc:
-        logger.warning("DOU article error for '%s': %s", url_titulo, exc)
-        return None
-
-    if not data or not isinstance(data, dict):
-        return None
-
-    return _parse_publicacao(data)
+        async with create_client(timeout=_TIMEOUT, headers=_HEADERS) as client:
+            html = await _requisitar(client, "GET", DOU_EDICOES_URL, params=params)
+    except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError) as exc:
+        logger.warning("DOU editions list failed for %s: %s", data, exc)
+        raise _erro_conexao(DOU_EDICOES_URL, exc) from exc
+    return _parse_edicoes(html)

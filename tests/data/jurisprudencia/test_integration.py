@@ -13,19 +13,20 @@ CLIENT_MODULE = "mcp_brasil.data.jurisprudencia.client"
 
 class TestToolsRegistered:
     @pytest.mark.asyncio
-    async def test_all_6_tools_registered(self) -> None:
+    async def test_all_5_tools_registered(self) -> None:
         async with Client(mcp) as c:
             tool_list = await c.list_tools()
             names = {t.name for t in tool_list}
             expected = {
                 "buscar_jurisprudencia_stf",
-                "buscar_jurisprudencia_stj",
                 "buscar_jurisprudencia_tst",
                 "buscar_sumulas",
                 "buscar_repercussao_geral",
                 "buscar_informativos",
             }
             assert expected.issubset(names), f"Missing: {expected - names}"
+            # STJ: SCON atrás de desafio do Cloudflare, tool desligada (#26).
+            assert "buscar_jurisprudencia_stj" not in names
 
     @pytest.mark.asyncio
     async def test_tools_have_docstrings(self) -> None:
@@ -81,3 +82,20 @@ class TestToolExecution:
                     {"query": "teste"},
                 )
                 assert "Teste E2E STF" in result.data
+
+
+class TestSourceFailureE2E:
+    @pytest.mark.asyncio
+    async def test_stf_failure_is_tool_error(self) -> None:
+        from mcp_brasil.exceptions import HttpClientError
+
+        erro = HttpClientError("Busca de jurisprudência do STF indisponível: HTTP 404")
+        with patch(f"{CLIENT_MODULE}.buscar_stf", new_callable=AsyncMock, side_effect=erro):
+            async with Client(mcp) as c:
+                result = await c.call_tool(
+                    "buscar_jurisprudencia_stf", {"query": "teste"}, raise_on_error=False
+                )
+        assert result.is_error
+        texto = result.content[0].text  # type: ignore[union-attr]
+        assert "indisponível" in texto
+        assert "Nenhum" not in texto

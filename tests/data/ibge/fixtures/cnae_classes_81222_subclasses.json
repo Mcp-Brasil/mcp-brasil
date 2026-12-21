@@ -1,0 +1,41 @@
+[
+ {
+  "id": "8122200",
+  "descricao": "IMUNIZAÇÃO E CONTROLE DE PRAGAS URBANAS",
+  "classe": {
+   "id": "81222",
+   "descricao": "IMUNIZAÇÃO E CONTROLE DE PRAGAS URBANAS",
+   "grupo": {
+    "id": "812",
+    "descricao": "ATIVIDADES DE LIMPEZA",
+    "divisao": {
+     "id": "81",
+     "descricao": "SERVIÇOS PARA EDIFÍCIOS E ATIVIDADES PAISAGÍSTICAS",
+     "secao": {
+      "id": "N",
+      "descricao": "ATIVIDADES ADMINISTRATIVAS E SERVIÇOS COMPLEMENTARES"
+     }
+    }
+   },
+   "observacoes": [
+    "Esta classe compreende - os serviços de dedetização, desratização, descupinização e similares",
+    "Esta classe NÃO compreende - o controle de pragas agrícolas (01.61-0)\r\n- os serviços de eliminação de microorganismos nocivos por meio de esterilização em produtos agrícolas, livros, equipamentos médico-hospitalares e outros (81.29-0)"
+   ]
+  },
+  "atividades": [
+   "COMBATE E CONTROLE DE PRAGAS URBANAS; ATIVIDADE DE",
+   "DEDETIZAÇÃO; SERVIÇO DE",
+   "DESCUPINIZAÇÃO; SERVIÇO DE",
+   "DESINFECÇÃO; SERVIÇOS DE",
+   "DESINSETIZAÇÃO; SERVIÇO DE",
+   "DESRATIZAÇÃO; SERVIÇO DE",
+   "FUMIGAÇÃO; SERVIÇO DE",
+   "IMUNIZAÇÃO E COMBATE DE PRAGAS URBANAS; SERVIÇOS DE",
+   "IMUNIZAÇÃO E CONTROLE DE PRAGAS URBANAS; SERVIÇOS DE"
+  ],
+  "observacoes": [
+   "Esta subclasse compreende - os serviços de dedetização, desratização, descupinização e similares",
+   "Esta subclasse NÃO compreende - o controle de pragas agrícolas (0161-0/01)\r\n- os serviços de eliminação de microorganismos nocivos por meio de esterilização em produtos agrícolas, livros, equipamentos médico-hospitalares e outros (8129-0/00)"
+  ]
+ }
+]

@@ -512,3 +512,45 @@ class TestBuscarDiarioUnificado:
             result = await tools.buscar_diario_unificado("inexistente", ctx)
         assert "Nenhum resultado no DOU" in result
         assert "Nenhum resultado nos diários municipais" in result
+
+
+class TestQueridoDiarioIndisponivel:
+    """Issue #62: falha do Querido Diário não pode virar "Nenhuma cidade/diário"."""
+
+    @pytest.mark.asyncio
+    async def test_buscar_cidades_propaga_erro(self) -> None:
+        ctx = _mock_ctx()
+        erro = HttpClientError("Querido Diário (api.queridodiario.org.br) indisponível")
+        with (
+            patch(f"{CLIENT_MODULE}.buscar_cidades", new_callable=AsyncMock, side_effect=erro),
+            pytest.raises(HttpClientError, match="indisponível"),
+        ):
+            await tools.buscar_cidades("Campinas", ctx)
+
+    @pytest.mark.asyncio
+    async def test_buscar_diarios_propaga_erro(self) -> None:
+        ctx = _mock_ctx()
+        erro = HttpClientError("Querido Diário (api.queridodiario.org.br) indisponível")
+        with (
+            patch(f"{CLIENT_MODULE}.buscar_diarios", new_callable=AsyncMock, side_effect=erro),
+            pytest.raises(HttpClientError, match="indisponível"),
+        ):
+            await tools.buscar_diarios("licitação", ctx)
+
+    @pytest.mark.asyncio
+    async def test_unificado_mantem_dou_quando_municipal_falha(self) -> None:
+        ctx = _mock_ctx()
+        mock_dou = ResultadoDOU(total=0, publicacoes=[])
+        with (
+            patch(
+                f"{CLIENT_MODULE}.buscar_diarios",
+                new_callable=AsyncMock,
+                side_effect=HttpClientError("Querido Diário indisponível: HTTP 503"),
+            ),
+            patch(
+                f"{CLIENT_DOU_MODULE}.buscar_dou", new_callable=AsyncMock, return_value=mock_dou
+            ),
+        ):
+            result = await tools.buscar_diario_unificado("teste", ctx)
+        assert "Diários Municipais — fonte indisponível" in result
+        assert "Nenhum resultado nos diários municipais" not in result

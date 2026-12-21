@@ -1,5 +1,8 @@
 """Tests for the IBGE HTTP client."""
 
+import json
+from pathlib import Path
+
 import httpx
 import pytest
 import respx
@@ -355,10 +358,107 @@ class TestBuscarCnaeSubclasse:
             )
         )
         result = await client.buscar_cnae_subclasse("6201501")
+        assert result is not None
         assert result.id == "6201-5/01"
         assert result.secao_id == "J"
         assert result.divisao_id == "62"
         assert len(result.atividades) == 2
+
+
+# ---------------------------------------------------------------------------
+# CNAE em qualquer nível (issue #61) — fixtures com respostas reais do IBGE
+# ---------------------------------------------------------------------------
+
+CNAE_FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _cnae_fixture(nome: str) -> object:
+    return json.loads((CNAE_FIXTURES / f"cnae_{nome}.json").read_text(encoding="utf-8"))
+
+
+class TestCnaeIssue61:
+    @pytest.mark.parametrize(
+        ("entrada", "esperado"),
+        [
+            ("81", "81"),
+            ("812", "812"),
+            ("8122-2", "81222"),
+            ("81.22-2", "81222"),
+            ("8122-2/00", "8122200"),
+            (" 8122200 ", "8122200"),
+            ("n", "N"),
+        ],
+    )
+    def test_normaliza(self, entrada: str, esperado: str) -> None:
+        assert client.normalizar_codigo_cnae(entrada) == esperado
+
+    @pytest.mark.parametrize("entrada", ["1234", "812220", "", "AB", "81222000"])
+    def test_rejeita_tamanho_invalido(self, entrada: str) -> None:
+        with pytest.raises(ValueError, match="Código CNAE inválido"):
+            client.normalizar_codigo_cnae(entrada)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_subclasse_inexistente_devolve_none(self) -> None:
+        """O IBGE responde [] para subclasse inexistente; antes estourava .get (#61)."""
+        respx.get(f"{CNAE_URL}/subclasses/81").mock(return_value=httpx.Response(200, json=[]))
+        assert await client.buscar_cnae_subclasse("81") is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_subclasse_real(self) -> None:
+        respx.get(f"{CNAE_URL}/subclasses/8122200").mock(
+            return_value=httpx.Response(200, json=_cnae_fixture("subclasses_8122200"))
+        )
+        result = await client.buscar_cnae_subclasse("8122200")
+        assert result is not None
+        assert result.classe_id == "81222"
+        assert result.grupo_id == "812"
+        assert result.divisao_id == "81"
+        assert result.secao_id == "N"
+        assert result.atividades
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_divisao_real(self) -> None:
+        respx.get(f"{CNAE_URL}/divisoes/81").mock(
+            return_value=httpx.Response(200, json=_cnae_fixture("divisoes_81"))
+        )
+        respx.get(f"{CNAE_URL}/divisoes/81/grupos").mock(
+            return_value=httpx.Response(200, json=_cnae_fixture("divisoes_81_grupos"))
+        )
+        result = await client.buscar_cnae_nivel("81")
+        assert result is not None
+        assert result.nivel == "divisao"
+        assert result.descricao == "SERVIÇOS PARA EDIFÍCIOS E ATIVIDADES PAISAGÍSTICAS"
+        assert [(r.nivel, r.id) for r in result.hierarquia] == [("secao", "N")]
+        assert [r.id for r in result.subniveis] == ["811", "812", "813"]
+        assert {r.nivel for r in result.subniveis} == {"grupo"}
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_classe_real(self) -> None:
+        respx.get(f"{CNAE_URL}/classes/81222").mock(
+            return_value=httpx.Response(200, json=_cnae_fixture("classes_81222"))
+        )
+        respx.get(f"{CNAE_URL}/classes/81222/subclasses").mock(
+            return_value=httpx.Response(200, json=_cnae_fixture("classes_81222_subclasses"))
+        )
+        result = await client.buscar_cnae_nivel("81222")
+        assert result is not None
+        assert result.nivel == "classe"
+        assert [(r.nivel, r.id) for r in result.hierarquia] == [
+            ("secao", "N"),
+            ("divisao", "81"),
+            ("grupo", "812"),
+        ]
+        assert [(r.nivel, r.id) for r in result.subniveis] == [("subclasse", "8122200")]
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_nivel_inexistente_devolve_none(self) -> None:
+        respx.get(f"{CNAE_URL}/classes/99999").mock(return_value=httpx.Response(200, json=[]))
+        assert await client.buscar_cnae_nivel("99999") is None
 
 
 # ---------------------------------------------------------------------------

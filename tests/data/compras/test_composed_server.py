@@ -19,7 +19,6 @@ class TestComposedServer:
                 "pncp_buscar_contratacoes",
                 "pncp_buscar_contratos",
                 "pncp_buscar_atas",
-                "pncp_consultar_fornecedor",
                 "pncp_consultar_orgao",
                 "pncp_buscar_contratacoes_abertas",
                 "pncp_buscar_contratacoes_atualizadas",
@@ -68,4 +67,4 @@ class TestComposedServer:
     async def test_total_tools_count(self) -> None:
         async with Client(mcp) as c:
             tool_list = await c.list_tools()
-            assert len(tool_list) == 29, f"Expected 29 tools, got {len(tool_list)}"
+            assert len(tool_list) == 28, f"Expected 28 tools, got {len(tool_list)}"

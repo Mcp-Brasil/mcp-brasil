@@ -1,11 +1,14 @@
 """Tests for the Diário Oficial HTTP client."""
 
+from unittest.mock import patch
+
 import httpx
 import pytest
 import respx
 
 from mcp_brasil.data.diario_oficial import client
 from mcp_brasil.data.diario_oficial.constants import CITIES_URL, GAZETTES_URL
+from mcp_brasil.exceptions import HttpClientError
 
 # ---------------------------------------------------------------------------
 # buscar_diarios
@@ -257,3 +260,35 @@ def test_querido_diario_usa_host_novo() -> None:
     """api.queridodiario.ok.org.br morreu; a API mora em api.queridodiario.org.br."""
     assert GAZETTES_URL == "https://api.queridodiario.org.br/gazettes"
     assert CITIES_URL == "https://api.queridodiario.org.br/cities"
+
+
+# ---------------------------------------------------------------------------
+# Falha da fonte (issue #62): erro, nunca resultado vazio
+# ---------------------------------------------------------------------------
+
+
+class TestFalhaDaFonte:
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_buscar_diarios_http_error_raises(self) -> None:
+        respx.get(GAZETTES_URL).mock(return_value=httpx.Response(404, text="Not Found"))
+        with pytest.raises(HttpClientError, match="Querido Diário") as exc:
+            await client.buscar_diarios("licitação")
+        assert exc.value.status_code == 404
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_buscar_cidades_connection_error_raises(self) -> None:
+        respx.get(CITIES_URL).mock(side_effect=httpx.ConnectError("tls handshake"))
+        with (
+            patch("mcp_brasil._shared.http_client.asyncio.sleep"),
+            pytest.raises(HttpClientError, match="indisponível"),
+        ):
+            await client.buscar_cidades("Campinas")
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_listar_cidades_html_raises(self) -> None:
+        respx.get(CITIES_URL).mock(return_value=httpx.Response(200, text="<html>home</html>"))
+        with pytest.raises(HttpClientError, match="Querido Diário"):
+            await client.listar_cidades()

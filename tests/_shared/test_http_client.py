@@ -64,8 +64,9 @@ class TestHttpGet:
         respx.get("https://api.example.com/missing").mock(
             return_value=httpx.Response(404, text="Not Found")
         )
-        with pytest.raises(HttpClientError, match="HTTP 404"):
+        with pytest.raises(HttpClientError, match="HTTP 404") as exc:
             await http_get("https://api.example.com/missing", max_retries=2)
+        assert exc.value.status_code == 404
 
     @pytest.mark.asyncio
     @respx.mock
@@ -102,9 +103,10 @@ class TestHttpGet:
         )
         with (
             patch("mcp_brasil._shared.http_client.asyncio.sleep"),
-            pytest.raises(HttpClientError, match="failed after"),
+            pytest.raises(HttpClientError, match="failed after") as exc,
         ):
             await http_get("https://api.example.com/down", max_retries=1)
+        assert exc.value.status_code == 503
 
     @pytest.mark.asyncio
     @respx.mock
@@ -164,6 +166,29 @@ class TestHttpGet:
         )
         with pytest.raises(HttpClientError, match="Invalid JSON response"):
             await http_get("https://api.example.com/html")
+
+
+class TestHttpClientErrorStatus:
+    def test_default_status_is_none(self) -> None:
+        assert HttpClientError("x").status_code is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_connection_error_has_no_status(self) -> None:
+        respx.get("https://api.example.com/off").mock(side_effect=httpx.ConnectError("x"))
+        with pytest.raises(HttpClientError) as exc:
+            await http_get("https://api.example.com/off", max_retries=0)
+        assert exc.value.status_code is None
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_post_403_has_status(self) -> None:
+        respx.post("https://api.example.com/waf").mock(
+            return_value=httpx.Response(403, text="<html>challenge</html>")
+        )
+        with pytest.raises(HttpClientError) as exc:
+            await http_post("https://api.example.com/waf", json_body={}, max_retries=0)
+        assert exc.value.status_code == 403
 
 
 class TestHttpPost:

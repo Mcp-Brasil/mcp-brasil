@@ -9,6 +9,7 @@ import pytest
 
 from mcp_brasil.data.jurisprudencia import tools
 from mcp_brasil.data.jurisprudencia.schemas import Jurisprudencia, RepercussaoGeral, Sumula
+from mcp_brasil.exceptions import HttpClientError
 
 MODULE = "mcp_brasil.data.jurisprudencia.client"
 
@@ -36,31 +37,6 @@ class TestBuscarJurisprudenciaSTF:
     async def test_empty(self) -> None:
         with patch(f"{MODULE}.buscar_stf", new_callable=AsyncMock, return_value=[]):
             result = await tools.buscar_jurisprudencia_stf("inexistente")
-        assert "Nenhum acórdão" in result
-
-
-class TestBuscarJurisprudenciaSTJ:
-    @pytest.mark.asyncio
-    async def test_formats_results(self) -> None:
-        mock_data = [
-            Jurisprudencia(
-                tribunal="STJ",
-                ementa="Consumidor. Dano moral. Indenização.",
-                relator="Min. Cicrano",
-                numero_processo="REsp 789012",
-                classe="REsp",
-                data_julgamento="2024-06-20",
-            )
-        ]
-        with patch(f"{MODULE}.buscar_stj", new_callable=AsyncMock, return_value=mock_data):
-            result = await tools.buscar_jurisprudencia_stj("consumidor dano moral")
-        assert "Min. Cicrano" in result
-        assert "REsp 789012" in result
-
-    @pytest.mark.asyncio
-    async def test_empty(self) -> None:
-        with patch(f"{MODULE}.buscar_stj", new_callable=AsyncMock, return_value=[]):
-            result = await tools.buscar_jurisprudencia_stj("xyzabc")
         assert "Nenhum acórdão" in result
 
 
@@ -156,12 +132,57 @@ class TestBuscarInformativos:
                 data_julgamento="2024-10-01",
             )
         ]
-        with patch(f"{MODULE}.buscar_stf", new_callable=AsyncMock, return_value=mock_data):
+        with patch(
+            f"{MODULE}.buscar_informativos_stf", new_callable=AsyncMock, return_value=mock_data
+        ):
             result = await tools.buscar_informativos("stf", "direito constitucional")
         assert "Informativos STF" in result
         assert "ADI 1234" in result
 
     @pytest.mark.asyncio
+    async def test_stj_is_unavailable_error(self) -> None:
+        with pytest.raises(HttpClientError, match="STJ está indisponível"):
+            await tools.buscar_informativos("stj", "dano moral")
+
+    @pytest.mark.asyncio
+    async def test_tst_requires_query(self) -> None:
+        result = await tools.buscar_informativos("tst")
+        assert "Informe `query`" in result
+
+    @pytest.mark.asyncio
     async def test_unsupported_tribunal(self) -> None:
         result = await tools.buscar_informativos("trf1")
         assert "não suportado" in result
+
+
+class TestSourceFailureIsNotEmpty:
+    """Issue #62: falha da fonte nunca pode virar "Nenhum ... encontrado"."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("client_fn", "call"),
+        [
+            ("buscar_stf", lambda: tools.buscar_jurisprudencia_stf("habeas corpus")),
+            ("buscar_tst", lambda: tools.buscar_jurisprudencia_tst("horas extras")),
+            ("buscar_sumulas_stf", lambda: tools.buscar_sumulas("stf", "prisão")),
+            ("buscar_repercussao_geral", lambda: tools.buscar_repercussao_geral("ICMS")),
+            ("buscar_informativos_stf", lambda: tools.buscar_informativos("stf")),
+        ],
+    )
+    async def test_http_error_propagates(self, client_fn: str, call: object) -> None:
+        erro = HttpClientError("Busca de jurisprudência do STF indisponível: HTTP 503")
+        with (
+            patch(f"{MODULE}.{client_fn}", new_callable=AsyncMock, side_effect=erro),
+            pytest.raises(HttpClientError, match="indisponível"),
+        ):
+            await call()  # type: ignore[operator]
+
+
+class TestIdentificacao:
+    def test_does_not_repeat_class(self) -> None:
+        r = Jurisprudencia(classe="HC", numero_processo="HC 129553")
+        assert tools._identificacao(r) == "HC 129553"
+
+    def test_prefixes_class(self) -> None:
+        r = Jurisprudencia(classe="RE", numero_processo="123")
+        assert tools._identificacao(r) == "RE 123"

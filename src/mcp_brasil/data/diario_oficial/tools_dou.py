@@ -3,6 +3,10 @@
 Rules (ADR-001):
     - tools.py NEVER makes HTTP directly — delegates to client_dou.py
     - Returns formatted strings for LLM consumption
+
+Fonte: portal de pesquisa da Imprensa Nacional (pesquisa.in.gov.br), que
+indexa as páginas das edições. Cada resultado é uma página do DOU com um
+trecho do texto e o link para a página (issue #22).
 """
 
 from __future__ import annotations
@@ -12,7 +16,7 @@ from fastmcp import Context
 from mcp_brasil.exceptions import HttpClientError
 
 from . import client_dou
-from .constants import DOU_ARTICLE_URL, DOU_SECTIONS_INFO
+from .schemas import PublicacaoDOU, ResultadoDOU
 
 
 def _erro_fonte_indisponivel(exc: HttpClientError) -> str:
@@ -22,11 +26,40 @@ def _erro_fonte_indisponivel(exc: HttpClientError) -> str:
     an empty search, otherwise endpoint removals go unnoticed (issue #22).
     """
     return (
-        "A fonte DOU (portal in.gov.br) está indisponível no momento. "
-        f"Detalhe: {exc} "
+        "A fonte DOU (portal de pesquisa da Imprensa Nacional, pesquisa.in.gov.br) "
+        f"está indisponível no momento. Detalhe: {exc} "
         "Isso indica instabilidade ou mudança no portal da Imprensa Nacional, "
         "não ausência de resultados. Tente novamente mais tarde."
     )
+
+
+def _formatar_hits(
+    resultado: ResultadoDOU, pagina: int, max_trecho: int = 400, cabecalho: str = ""
+) -> str:
+    por_pagina = len(resultado.publicacoes)
+    lines = [cabecalho or f"**Total:** {resultado.total} páginas do DOU com o termo\n"]
+    if resultado.aviso:
+        lines.append(f"*{resultado.aviso}*\n")
+    inicio = pagina * 10
+    for i, p in enumerate(resultado.publicacoes, inicio + 1):
+        lines.extend(_formatar_hit(i, p, max_trecho))
+    if resultado.total > inicio + por_pagina:
+        lines.append(
+            f"*Mostrando {inicio + 1} a {inicio + por_pagina} de {resultado.total}. "
+            f"Use pagina={pagina + 1} para mais resultados.*"
+        )
+    return "\n".join(lines)
+
+
+def _formatar_hit(i: int, p: PublicacaoDOU, max_trecho: int) -> list[str]:
+    lines = [f"### {i}. {p.titulo or 'Página do DOU'}"]
+    if p.resumo:
+        trecho = p.resumo if len(p.resumo) <= max_trecho else p.resumo[:max_trecho] + "..."
+        lines.append(f"> {trecho}")
+    if p.url:
+        lines.append(f"[Abrir a página no DOU]({p.url})")
+    lines.append("")
+    return lines
 
 
 async def dou_buscar(
@@ -39,23 +72,24 @@ async def dou_buscar(
     campo: str = "TUDO",
     pagina: int = 0,
 ) -> str:
-    """Busca publicações no Diário Oficial da União (federal).
+    """Busca texto no Diário Oficial da União (federal).
 
-    Pesquisa em atos oficiais federais: leis, decretos, portarias,
-    nomeações, licitações, contratos e demais atos de todos os
-    poderes e órgãos do governo federal.
+    Pesquisa no texto integral das edições do DOU: leis, decretos, portarias,
+    nomeações, licitações, contratos e demais atos federais. Cada resultado é
+    uma página de edição que contém o termo, com um trecho e o link da página.
+    Use aspas para expressão exata (ex.: '"liquidação extrajudicial"').
 
     Args:
         termo: Texto para buscar (nome, CNPJ, assunto, número de lei).
         secao: Seção do DOU — SECAO_1, SECAO_2, SECAO_3, EDICAO_EXTRA, TODOS.
-        periodo: Período — DIA, SEMANA, MES, ANO.
-        orgao: Nome do órgão publicador (opcional, ex: "Ministério da Saúde").
-        tipo: Tipo de publicação (opcional, ex: "Portaria", "Decreto").
-        campo: Campo de busca — TUDO, TITULO, CONTEUDO.
-        pagina: Página de resultados (0-indexada).
+        periodo: Período até hoje — DIA, SEMANA, MES (30 dias), ANO (desde 1º/jan).
+        orgao: Nome do órgão (opcional); entra na busca como expressão exata.
+        tipo: Tipo de ato (opcional, ex: "Portaria"); entra como expressão exata.
+        campo: Mantido por compatibilidade; a busca é sempre no texto integral.
+        pagina: Página de resultados (0-indexada, 10 por página).
 
     Returns:
-        Lista de publicações do DOU com resumo e metadados.
+        Páginas do DOU com o termo, com trecho e link.
     """
     await ctx.info(f"Buscando no DOU: '{termo}' (seção={secao}, período={periodo})")
     try:
@@ -68,93 +102,17 @@ async def dou_buscar(
             campo=campo,
             pagina=pagina,
         )
+    except ValueError as exc:
+        return str(exc)
     except HttpClientError as exc:
         return _erro_fonte_indisponivel(exc)
-    await ctx.info(f"{resultado.total} publicações encontradas no DOU")
+    await ctx.info(f"{resultado.total} páginas encontradas no DOU")
 
     if not resultado.publicacoes:
-        return f"Nenhuma publicação encontrada no DOU para '{termo}'."
-
-    lines = [f"**Total:** {resultado.total} publicações no DOU\n"]
-    for i, p in enumerate(resultado.publicacoes[:20], 1):
-        lines.append(f"### {i}. {p.titulo or 'Sem título'}")
-        meta = []
-        if p.secao:
-            meta.append(f"Seção: {p.secao}")
-        if p.data_publicacao:
-            meta.append(f"Data: {p.data_publicacao}")
-        if p.orgao:
-            meta.append(f"Órgão: {p.orgao}")
-        if p.tipo_publicacao:
-            meta.append(f"Tipo: {p.tipo_publicacao}")
-        if meta:
-            lines.append(f"**{' | '.join(meta)}**")
-        if p.resumo:
-            lines.append(f"\n> {p.resumo[:400]}...")
-        if p.assinante:
-            lines.append(f"\n*Assinado por: {p.assinante}*")
-        if p.url_titulo:
-            lines.append(f"\n[Ler publicação completa]({DOU_ARTICLE_URL}/{p.url_titulo})")
-        lines.append("")
-
-    if resultado.total > 20:
-        lines.append(
-            f"\n*Mostrando 20 de {resultado.total}. Use pagina={pagina + 1} para mais resultados.*"
-        )
-    return "\n".join(lines)
-
-
-async def dou_ler_publicacao(url_titulo: str, ctx: Context) -> str:
-    """Lê o conteúdo completo de uma publicação do DOU.
-
-    Use o url_titulo retornado pela busca (dou_buscar) para ler
-    o texto integral de uma publicação específica.
-
-    Args:
-        url_titulo: Identificador da publicação (campo url_titulo da busca).
-
-    Returns:
-        Conteúdo completo da publicação com metadados.
-    """
-    await ctx.info(f"Lendo publicação DOU: {url_titulo}")
-    pub = await client_dou.ler_publicacao_dou(url_titulo)
-
-    if not pub:
-        return f"Publicação não encontrada: {url_titulo}"
-
-    lines = [f"# {pub.titulo or 'Sem título'}\n"]
-    meta = []
-    if pub.orgao:
-        meta.append(f"**Órgão:** {pub.orgao}")
-    if pub.tipo_publicacao:
-        meta.append(f"**Tipo:** {pub.tipo_publicacao}")
-    if pub.secao:
-        meta.append(f"**Seção:** {pub.secao}")
-    if pub.data_publicacao:
-        meta.append(f"**Data:** {pub.data_publicacao}")
-    if pub.edicao:
-        meta.append(f"**Edição:** {pub.edicao}")
-    if pub.pagina:
-        meta.append(f"**Página:** {pub.pagina}")
-    if meta:
-        lines.append(" | ".join(meta))
-        lines.append("")
-
-    if pub.conteudo:
-        lines.append("---\n")
-        lines.append(pub.conteudo)
-    elif pub.resumo:
-        lines.append("---\n")
-        lines.append(pub.resumo)
-    else:
-        lines.append("*Conteúdo não disponível.*")
-
-    if pub.assinante:
-        lines.append(f"\n\n**Assinado por:** {pub.assinante}")
-        if pub.cargo_assinante:
-            lines.append(f"**Cargo:** {pub.cargo_assinante}")
-
-    return "\n".join(lines)
+        if resultado.total and pagina > 0:
+            return f"Não há página {pagina} de resultados ({resultado.total} no total)."
+        return f"Nenhuma publicação encontrada no DOU para '{termo}' ({periodo})."
+    return _formatar_hits(resultado, pagina)
 
 
 async def dou_edicao_do_dia(
@@ -162,44 +120,42 @@ async def dou_edicao_do_dia(
     ctx: Context,
     secao: str = "TODOS",
 ) -> str:
-    """Lista publicações de uma edição do DOU por data e seção.
+    """Lista as edições do DOU publicadas numa data.
 
-    Retorna todas as publicações de um dia específico, útil para
-    monitoramento diário do DOU.
+    Mostra cada jornal do dia (Seções 1, 2 e 3 e edições extras) com o número
+    da edição, a quantidade de páginas e o link para ler. Útil para
+    monitoramento diário; para achar atos específicos, use dou_buscar.
 
     Args:
         data: Data da edição no formato YYYY-MM-DD.
-        secao: Seção do DOU (SECAO_1, SECAO_2, SECAO_3, TODOS).
+        secao: Filtra por seção — SECAO_1, SECAO_2, SECAO_3, EDICAO_EXTRA, TODOS.
 
     Returns:
-        Lista de publicações da edição.
+        Edições do dia com páginas e links.
     """
-    await ctx.info(f"Buscando edição do DOU de {data} (seção={secao})")
+    await ctx.info(f"Listando edições do DOU de {data} (seção={secao})")
     try:
-        resultado = await client_dou.buscar_dou(
-            termo="*",
-            secao=secao,
-            periodo="PERSONALIZADO",
-            data_inicio=data,
-            data_fim=data,
-            tamanho=50,
-        )
+        edicoes = await client_dou.listar_edicoes(data)
+    except ValueError as exc:
+        return str(exc)
     except HttpClientError as exc:
         return _erro_fonte_indisponivel(exc)
-    await ctx.info(f"{resultado.total} publicações na edição de {data}")
 
-    if not resultado.publicacoes:
-        return f"Nenhuma publicação encontrada na edição de {data}."
+    filtro = secao.upper()
+    if filtro == "EDICAO_EXTRA":
+        edicoes = [e for e in edicoes if "Extra" in e.nome]
+    elif filtro.startswith("SECAO_"):
+        numero = filtro.removeprefix("SECAO_")
+        edicoes = [e for e in edicoes if f"Seção {numero}" in e.nome]
 
-    secao_desc = DOU_SECTIONS_INFO.get(secao.lower(), secao)
-    lines = [f"**Edição de {data}** — {secao_desc}\n"]
-    lines.append(f"**Total:** {resultado.total} publicações\n")
+    if not edicoes:
+        return f"Nenhuma edição do DOU publicada em {data} (seção={secao})."
 
-    for i, p in enumerate(resultado.publicacoes[:50], 1):
-        tipo = f"[{p.tipo_publicacao}] " if p.tipo_publicacao else ""
-        orgao = f" — {p.orgao}" if p.orgao else ""
-        lines.append(f"{i}. {tipo}**{p.titulo or 'Sem título'}**{orgao}")
-
+    lines = [f"**Edições do DOU de {data}** ({len(edicoes)}):\n"]
+    for e in edicoes:
+        paginas = f"{e.paginas} páginas" if e.paginas else "páginas: —"
+        lines.append(f"- **{e.nome}** — edição {e.edicao or '—'}, {paginas}: {e.url}")
+    lines.append("\n*Para achar atos dessas edições, use dou_buscar com o termo e a data.*")
     return "\n".join(lines)
 
 
@@ -209,42 +165,34 @@ async def dou_buscar_por_orgao(
     periodo: str = "MES",
     secao: str = "TODOS",
 ) -> str:
-    """Busca publicações de um órgão específico no DOU.
+    """Busca páginas do DOU que citam um órgão.
 
-    Lista todos os atos publicados por um órgão federal em um período.
-    Útil para monitorar atividade de ministérios, agências e autarquias.
+    Procura o nome do órgão como expressão exata no texto das edições.
+    Útil para monitorar ministérios, agências e autarquias.
 
     Args:
-        orgao: Nome do órgão (ex: "Ministério da Saúde", "IBAMA", "ANVISA").
-        periodo: Período — DIA, SEMANA, MES, ANO.
-        secao: Seção do DOU (SECAO_1, SECAO_2, SECAO_3, TODOS).
+        orgao: Nome do órgão (ex: "Ministério da Saúde", "Banco Central do Brasil").
+        periodo: Período até hoje — DIA, SEMANA, MES, ANO.
+        secao: Seção do DOU (SECAO_1, SECAO_2, SECAO_3, EDICAO_EXTRA, TODOS).
 
     Returns:
-        Publicações do órgão no período.
+        Páginas do DOU que citam o órgão, com trecho e link.
     """
     await ctx.info(f"Buscando publicações de '{orgao}' no DOU ({periodo})")
     try:
         resultado = await client_dou.buscar_dou(
-            termo="*",
-            secao=secao,
-            periodo=periodo,
-            orgao=orgao,
-            tamanho=30,
+            termo="", secao=secao, periodo=periodo, orgao=orgao
         )
+    except ValueError as exc:
+        return str(exc)
     except HttpClientError as exc:
         return _erro_fonte_indisponivel(exc)
-    await ctx.info(f"{resultado.total} publicações de '{orgao}'")
+    await ctx.info(f"{resultado.total} páginas citam '{orgao}'")
 
     if not resultado.publicacoes:
-        return f"Nenhuma publicação de '{orgao}' encontrada no período."
-
-    lines = [f"**{orgao}** — {resultado.total} publicações ({periodo})\n"]
-    for i, p in enumerate(resultado.publicacoes[:30], 1):
-        tipo = f"[{p.tipo_publicacao}] " if p.tipo_publicacao else ""
-        data = f" ({p.data_publicacao})" if p.data_publicacao else ""
-        lines.append(f"{i}. {tipo}**{p.titulo or 'Sem título'}**{data}")
-
-    return "\n".join(lines)
+        return f"Nenhuma publicação de '{orgao}' encontrada no período ({periodo})."
+    cabecalho = f"**{orgao}** — {resultado.total} páginas do DOU ({periodo})\n"
+    return _formatar_hits(resultado, 0, max_trecho=300, cabecalho=cabecalho)
 
 
 async def dou_buscar_avancado(
@@ -258,23 +206,24 @@ async def dou_buscar_avancado(
     data_fim: str | None = None,
     pagina: int = 0,
 ) -> str:
-    """Busca avançada no DOU com todos os filtros combinados.
+    """Busca avançada no DOU com filtros combinados.
 
-    Permite combinar texto, seção, órgão, tipo de publicação, campo
-    de busca e intervalo de datas para buscas precisas no DOU.
+    Combina texto, seção, órgão, tipo de ato e intervalo de datas. O portal
+    só busca dentro de um mesmo ano: intervalos que cruzam 1º de janeiro são
+    limitados ao ano da data final.
 
     Args:
-        termo: Texto para buscar (pode ser vazio para listar por filtros).
+        termo: Texto para buscar (pode ficar vazio se houver órgão ou tipo).
         secao: Seção do DOU — SECAO_1, SECAO_2, SECAO_3, EDICAO_EXTRA, TODOS.
-        orgao: Nome do órgão publicador (opcional).
-        tipo: Tipo de publicação (opcional, ex: "Portaria", "Decreto").
-        campo: Campo de busca — TUDO, TITULO, CONTEUDO.
-        data_inicio: Data inicial YYYY-MM-DD (opcional).
+        orgao: Nome do órgão (opcional); entra como expressão exata.
+        tipo: Tipo de ato (opcional, ex: "Portaria"); entra como expressão exata.
+        campo: Mantido por compatibilidade; a busca é sempre no texto integral.
+        data_inicio: Data inicial YYYY-MM-DD (opcional; sem datas, busca no ano).
         data_fim: Data final YYYY-MM-DD (opcional).
-        pagina: Página de resultados (0-indexada).
+        pagina: Página de resultados (0-indexada, 10 por página).
 
     Returns:
-        Publicações filtradas com metadados completos.
+        Páginas do DOU filtradas, com trecho e link.
     """
     filtros = []
     if termo:
@@ -290,47 +239,25 @@ async def dou_buscar_avancado(
     desc = ", ".join(filtros) if filtros else "todos"
     await ctx.info(f"Busca avançada no DOU: {desc}")
 
-    periodo = "PERSONALIZADO" if (data_inicio and data_fim) else "ANO"
     try:
         resultado = await client_dou.buscar_dou(
-            termo=termo or "*",
+            termo=termo,
             secao=secao,
-            periodo=periodo,
+            periodo="ANO",
             data_inicio=data_inicio,
             data_fim=data_fim,
             orgao=orgao,
             tipo_publicacao=tipo,
             campo=campo,
             pagina=pagina,
-            tamanho=20,
         )
+    except ValueError as exc:
+        return str(exc)
     except HttpClientError as exc:
         return _erro_fonte_indisponivel(exc)
-    await ctx.info(f"{resultado.total} publicações encontradas")
+    await ctx.info(f"{resultado.total} páginas encontradas")
 
     if not resultado.publicacoes:
         return f"Nenhuma publicação encontrada com os filtros: {desc}."
-
-    lines = [f"**Busca avançada DOU** — {resultado.total} resultados\n"]
-    for i, p in enumerate(resultado.publicacoes[:20], 1):
-        lines.append(f"### {i}. {p.titulo or 'Sem título'}")
-        meta = []
-        if p.secao:
-            meta.append(f"Seção: {p.secao}")
-        if p.data_publicacao:
-            meta.append(f"Data: {p.data_publicacao}")
-        if p.orgao:
-            meta.append(f"Órgão: {p.orgao}")
-        if p.tipo_publicacao:
-            meta.append(f"Tipo: {p.tipo_publicacao}")
-        if meta:
-            lines.append(f"**{' | '.join(meta)}**")
-        if p.resumo:
-            lines.append(f"\n> {p.resumo[:300]}...")
-        if p.assinante:
-            lines.append(f"\n*Assinado por: {p.assinante}*")
-        lines.append("")
-
-    if resultado.total > 20:
-        lines.append(f"\n*Mostrando 20 de {resultado.total}. Use pagina={pagina + 1} para mais.*")
-    return "\n".join(lines)
+    cabecalho = f"**Busca avançada DOU** ({desc}) — {resultado.total} páginas\n"
+    return _formatar_hits(resultado, pagina, max_trecho=300, cabecalho=cabecalho)

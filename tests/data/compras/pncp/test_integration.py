@@ -20,7 +20,7 @@ CLIENT_MODULE = "mcp_brasil.data.compras.pncp.client"
 
 class TestToolsRegistered:
     @pytest.mark.asyncio
-    async def test_all_14_tools_registered(self) -> None:
+    async def test_all_13_tools_registered(self) -> None:
         async with Client(mcp) as c:
             tool_list = await c.list_tools()
             names = {t.name for t in tool_list}
@@ -28,7 +28,6 @@ class TestToolsRegistered:
                 "buscar_contratacoes",
                 "buscar_contratos",
                 "buscar_atas",
-                "consultar_fornecedor",
                 "consultar_orgao",
                 "buscar_contratacoes_abertas",
                 "buscar_contratacoes_atualizadas",
@@ -41,6 +40,8 @@ class TestToolsRegistered:
                 "buscar_instrumentos_cobranca",
             }
             assert expected.issubset(names), f"Missing: {expected - names}"
+            # /v1/fornecedores não existe na API de consulta do PNCP (#23)
+            assert "consultar_fornecedor" not in names
 
     @pytest.mark.asyncio
     async def test_tools_have_docstrings(self) -> None:

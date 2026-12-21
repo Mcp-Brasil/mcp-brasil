@@ -3,23 +3,31 @@
 from __future__ import annotations
 
 
-def pesquisa_jurisprudencial(tema: str, tribunais: str = "stf,stj,tst") -> str:
+def pesquisa_jurisprudencial(tema: str, tribunais: str = "stf,tst") -> str:
     """Gera uma pesquisa jurisprudencial completa sobre um tema.
 
     Orienta o LLM a buscar decisões em múltiplos tribunais superiores.
 
     Args:
         tema: Tema jurídico para pesquisar.
-        tribunais: Tribunais para consultar (separados por vírgula). Default: stf,stj,tst.
+        tribunais: Tribunais para consultar (separados por vírgula). Default: stf,tst.
+            O STJ não tem busca disponível (o SCON bloqueia clientes automatizados).
     """
-    tribs = [t.strip().upper() for t in tribunais.split(",")]
+    tribs = [t.strip().upper() for t in tribunais.split(",") if t.strip()]
     steps = []
     step_num = 1
     for t in tribs:
         t_lower = t.lower()
-        steps.append(
-            f"{step_num}. Use buscar_jurisprudencia_{t_lower}(query='{tema}') para buscar no {t}"
-        )
+        if t_lower == "stj":
+            steps.append(
+                f"{step_num}. O STJ não tem busca disponível neste servidor; "
+                "informe isso ao usuário e indique https://scon.stj.jus.br/SCON/"
+            )
+        else:
+            steps.append(
+                f"{step_num}. Use buscar_jurisprudencia_{t_lower}(query='{tema}') "
+                f"para buscar no {t}"
+            )
         step_num += 1
 
     steps.append(

@@ -15,8 +15,9 @@ CONTRATOS_URL = f"{PNCP_API_BASE}/contratos"
 CONTRATOS_ATUALIZACAO_URL = f"{PNCP_API_BASE}/contratos/atualizacao"
 ATAS_URL = f"{PNCP_API_BASE}/atas"
 ATAS_ATUALIZACAO_URL = f"{PNCP_API_BASE}/atas/atualizacao"
-FORNECEDORES_URL = f"{PNCP_API_BASE}/fornecedores"
 ORGAOS_URL = "https://pncp.gov.br/api/pncp/v1/orgaos"
+# Detalhe de compra: /api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}.
+# A rota equivalente em /api/pncp/v1 devolve 301.
 CONTRATACAO_DETALHE_URL = f"{PNCP_API_BASE}/orgaos"
 PCA_URL = f"{PNCP_API_BASE}/pca"
 # A consulta por ano exige a barra final: /v1/pca devolve 403, /v1/pca/ devolve 200.

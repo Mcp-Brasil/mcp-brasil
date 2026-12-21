@@ -63,7 +63,7 @@ claude mcp add mcp-brasil -- uvx --from mcp-brasil python -m mcp_brasil.server
 ### HTTP (outros clientes)
 
 ```bash
-fastmcp run mcp_brasil.server:mcp --transport http --port 8000
+python -c "from mcp_brasil.server import mcp; mcp.run(transport='http', port=8000)"
 # Server disponivel em http://localhost:8000/mcp
 ```
 

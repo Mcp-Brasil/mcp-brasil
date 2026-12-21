@@ -11,6 +11,7 @@ from typing import Any
 
 from mcp_brasil._shared.http_client import http_get
 from mcp_brasil._shared.rate_limiter import RateLimiter
+from mcp_brasil.exceptions import HttpClientError
 
 from .constants import (
     CANDIDATURA_URL,
@@ -46,6 +47,27 @@ async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
     """GET request with rate limiting for TSE API."""
     async with _rate_limiter:
         return await http_get(url, params=params)
+
+
+async def _get_cdn(url: str) -> Any | None:
+    """GET a static file from the results CDN.
+
+    Returns ``None`` only when the CDN says the file does not exist (HTTP 404).
+    Any other failure (5xx, 403, timeout, connection) raises ``HttpClientError``,
+    so a source outage never looks like "resultado não encontrado" (issue #62).
+    """
+    try:
+        return await _get(url)
+    except HttpClientError as exc:
+        if exc.status_code == 404:
+            logger.info("CDN do TSE sem o arquivo (HTTP 404): %s", url)
+            return None
+        logger.warning("CDN de resultados do TSE falhou: %s (%s)", url, exc)
+        raise HttpClientError(
+            f"CDN de resultados do TSE (resultados.tse.jus.br) indisponível: {exc}. "
+            "Isso é falha da fonte, não ausência de resultado.",
+            status_code=exc.status_code,
+        ) from exc
 
 
 def _safe_list(data: Any, endpoint: str) -> list[dict[str, Any]]:
@@ -401,11 +423,7 @@ async def resultado_simplificado(
         f"dados-simplificados/{uf_lower}/{uf_lower}-c{cargo_code}-e{padded}-r.json"
     )
 
-    try:
-        data = await _get(url)
-    except Exception:
-        logger.warning("CDN resultado indisponível: %s", url)
-        return None
+    data = await _get_cdn(url)
 
     if not isinstance(data, dict) or "cand" not in data:
         return None
@@ -424,7 +442,8 @@ async def resultado_todos_estados(ano: int, cargo: str, turno: int = 1) -> list[
         turno: Turno.
 
     Returns:
-        Lista de ResultadoRegiao, um por UF (ignora falhas silenciosamente).
+        Lista de ResultadoRegiao, um por UF (UFs sem arquivo no CDN ficam de fora;
+        falha da fonte levanta HttpClientError).
     """
     import asyncio
 
@@ -449,11 +468,7 @@ async def listar_municipios_eleitorais(
     ciclo, padded, unpadded = _resolve_eleicao_any(ano, turno)
     url = f"{RESULTADOS_CDN_BASE}/{ciclo}/{unpadded}/config/mun-e{padded}-cm.json"
 
-    try:
-        data = await _get(url)
-    except Exception:
-        logger.warning("CDN config municípios indisponível: %s", url)
-        return []
+    data = await _get_cdn(url)
 
     if not isinstance(data, dict):
         return []
@@ -564,7 +579,14 @@ async def _enrich_candidate_names(
     """
     cache_key = (ano, cargo, uf, turno)
     if cache_key not in _name_cache:
-        estado = await resultado_simplificado(ano, cargo, uf, turno)
+        try:
+            estado = await resultado_simplificado(ano, cargo, uf, turno)
+        except HttpClientError as exc:
+            # Os nomes são só enriquecimento: sem eles, a tabela sai com os números.
+            logger.warning(
+                "Nomes dos candidatos indisponíveis (%s %s %s): %s", ano, cargo, uf, exc
+            )
+            return
         nomes: dict[str, str] = {}
         if estado is not None:
             for c in estado.candidatos:
@@ -610,11 +632,7 @@ async def resultado_municipio(
     )
     url = f"{base_url}-{suffix}.json"
 
-    try:
-        data = await _get(url)
-    except Exception:
-        logger.warning("CDN resultado município indisponível: %s", url)
-        return None
+    data = await _get_cdn(url)
 
     if not isinstance(data, dict):
         return None

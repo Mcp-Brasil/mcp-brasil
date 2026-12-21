@@ -1,0 +1,131 @@
+{
+ "data": [
+  {
+   "anoContrato": 2026,
+   "categoriaProcesso": {
+    "id": 2,
+    "nome": "Compras"
+   },
+   "codigoPaisFornecedor": null,
+   "dataAssinatura": "2026-11-30",
+   "dataAtualizacao": "2026-12-01T00:00:18",
+   "dataAtualizacaoGlobal": "2026-12-01T00:00:18",
+   "dataPublicacaoPncp": "2026-12-01T00:00:18",
+   "dataVigenciaFim": "2027-01-30",
+   "dataVigenciaInicio": "2026-11-30",
+   "emendaParlamentar": null,
+   "frutoAdesao": false,
+   "identificadorCipi": null,
+   "informacaoComplementar": null,
+   "niFornecedor": "19554960000121",
+   "niFornecedorSubContratado": null,
+   "nomeFornecedorSubContratado": null,
+   "nomeRazaoSocialFornecedor": "FULLTECH EQUIPAMENTOS LTDA",
+   "numeroContratoEmpenho": "376",
+   "numeroControlePNCP": "83551549000100-2-000173/2026",
+   "numeroControlePncpAta": "12075748000132-1-000074/2026-000007",
+   "numeroControlePncpCompra": "12075748000132-1-000074/2026",
+   "numeroParcelas": 1,
+   "numeroRetificacao": 0,
+   "objetoContrato": "DELL / PRO MICRO – QCM1250; PROCESSADOR: INTEL CORE ULTRA 5 235T. MEMÓRIA: 16GB DDR5 MICRON. SSD:KIOXIA 512GB M.2 NVME. MONITOR: DELL\nP2425H. ACOMPANHA TECLADO E MOUSE DELL. MICROSOFT WINDOWS 11 64 BITS.",
+   "orgaoEntidade": {
+    "cnpj": "83551549000100",
+    "esferaId": "M",
+    "poderId": "L",
+    "razaoSocial": "BALNEARIO CAMBORIU CAMARA DE VEREADORES"
+   },
+   "orgaoSubRogado": null,
+   "processo": "12075748000132-1-000074/2026-000007",
+   "receita": false,
+   "sequencialContrato": 173,
+   "temRemanejamento": false,
+   "tipoContrato": {
+    "id": 8,
+    "nome": "Outros"
+   },
+   "tipoPessoa": "PJ",
+   "tipoPessoaSubContratada": null,
+   "unidadeOrgao": {
+    "codigoIbge": "4202008",
+    "codigoUnidade": "16",
+    "municipioNome": "Balneário Camboriú",
+    "nomeUnidade": "Câmara de Vereadores de Balneário Camboriú",
+    "ufNome": "Santa Catarina",
+    "ufSigla": "SC"
+   },
+   "unidadeSubRogada": null,
+   "urlCipi": null,
+   "usuarioNome": "Pública Tecnologia Ltda.",
+   "valorAcumulado": null,
+   "valorGlobal": 370110.0,
+   "valorInicial": 370110.0,
+   "valorParcela": 370110.0
+  },
+  {
+   "anoContrato": 2026,
+   "categoriaProcesso": {
+    "id": 2,
+    "nome": "Compras"
+   },
+   "codigoPaisFornecedor": null,
+   "dataAssinatura": "2026-11-30",
+   "dataAtualizacao": "2026-12-01T00:00:19",
+   "dataAtualizacaoGlobal": "2026-12-01T00:00:19",
+   "dataPublicacaoPncp": "2026-12-01T00:00:19",
+   "dataVigenciaFim": "2026-12-14",
+   "dataVigenciaInicio": "2026-11-30",
+   "emendaParlamentar": null,
+   "frutoAdesao": false,
+   "identificadorCipi": null,
+   "informacaoComplementar": null,
+   "niFornecedor": "02486117000152",
+   "niFornecedorSubContratado": null,
+   "nomeFornecedorSubContratado": null,
+   "nomeRazaoSocialFornecedor": "IDALECIO EDUARDO - EPP",
+   "numeroContratoEmpenho": "379",
+   "numeroControlePNCP": "83551549000100-2-000174/2026",
+   "numeroControlePncpAta": null,
+   "numeroControlePncpCompra": "83551549000100-1-000096/2026",
+   "numeroParcelas": 1,
+   "numeroRetificacao": 0,
+   "objetoContrato": "CONTRATAÇÃO DE EMPRESA ESPECIALIZADA NO FORNECIMENTO DE MATERIAIS DE EXPEDIENTE, INCLUINDO CAIXAS DE ARQUIVO MORTO EM PLÁSTICO POLIONDA, PASTAS EM POLIPROPILENO COM ELÁSTICO, PASTAS EM L, PASTAS CATÁLOGO E PAPEL FOTOGRÁFICO PARA IMPRESSORA LASER, DESTINADOS À ORGANIZAÇÃO, AO ACONDICIONAMENTO, À CONSERVAÇÃO, AO MANUSEIO E À APRESENTAÇÃO DE DOCUMENTOS, BEM COMO À PRODUÇÃO DE MATERIAIS IMPRESSOS UTILIZADOS NAS ATIVIDADES ADMINISTRATIVAS E INSTITUCIONAIS DA CÂMARA DE VEREADORES DE BALNEÁRIO CAMBORIÚ (CVBC), CONFORME CONDIÇÕES, QUANTIDADES E EXIGÊNCIAS ESTABELECIDAS NESTE TERMO DE REFERÊNCIA.",
+   "orgaoEntidade": {
+    "cnpj": "83551549000100",
+    "esferaId": "M",
+    "poderId": "L",
+    "razaoSocial": "BALNEARIO CAMBORIU CAMARA DE VEREADORES"
+   },
+   "orgaoSubRogado": null,
+   "processo": "DL61/2026",
+   "receita": false,
+   "sequencialContrato": 174,
+   "temRemanejamento": false,
+   "tipoContrato": {
+    "id": 8,
+    "nome": "Outros"
+   },
+   "tipoPessoa": "PJ",
+   "tipoPessoaSubContratada": null,
+   "unidadeOrgao": {
+    "codigoIbge": "4202008",
+    "codigoUnidade": "16",
+    "municipioNome": "Balneário Camboriú",
+    "nomeUnidade": "Câmara de Vereadores de Balneário Camboriú",
+    "ufNome": "Santa Catarina",
+    "ufSigla": "SC"
+   },
+   "unidadeSubRogada": null,
+   "urlCipi": null,
+   "usuarioNome": "Pública Tecnologia Ltda.",
+   "valorAcumulado": null,
+   "valorGlobal": 2050.0,
+   "valorInicial": 2050.0,
+   "valorParcela": 2050.0
+  }
+ ],
+ "empty": false,
+ "numeroPagina": 1,
+ "paginasRestantes": 1902,
+ "totalPaginas": 1903,
+ "totalRegistros": 19026
+}

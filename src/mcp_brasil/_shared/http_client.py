@@ -124,7 +124,8 @@ async def http_get(
                     # Last attempt still failed with retryable status
                     raise HttpClientError(
                         f"Request to {url} failed after {retries + 1} attempts "
-                        f"(last: HTTP {response.status_code})"
+                        f"(last: HTTP {response.status_code})",
+                        status_code=response.status_code,
                     )
 
                 response.raise_for_status()
@@ -132,7 +133,8 @@ async def http_get(
 
             except httpx.HTTPStatusError as exc:
                 raise HttpClientError(
-                    f"HTTP {exc.response.status_code} from {url}: {exc.response.text[:200]}"
+                    f"HTTP {exc.response.status_code} from {url}: {exc.response.text[:200]}",
+                    status_code=exc.response.status_code,
                 ) from exc
 
             except (httpx.TimeoutException, httpx.ConnectError) as exc:
@@ -203,7 +205,8 @@ async def http_post(
                         continue
                     raise HttpClientError(
                         f"Request to {url} failed after {retries + 1} attempts "
-                        f"(last: HTTP {response.status_code})"
+                        f"(last: HTTP {response.status_code})",
+                        status_code=response.status_code,
                     )
 
                 response.raise_for_status()
@@ -211,7 +214,8 @@ async def http_post(
 
             except httpx.HTTPStatusError as exc:
                 raise HttpClientError(
-                    f"HTTP {exc.response.status_code} from {url}: {exc.response.text[:200]}"
+                    f"HTTP {exc.response.status_code} from {url}: {exc.response.text[:200]}",
+                    status_code=exc.response.status_code,
                 ) from exc
 
             except (httpx.TimeoutException, httpx.ConnectError) as exc:
