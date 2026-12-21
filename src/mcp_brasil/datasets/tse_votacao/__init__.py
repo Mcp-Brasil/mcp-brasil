@@ -1,7 +1,7 @@
-"""Feature tse_votacao — votos por candidato x município x zona, 2014-2024.
+"""Feature tse_votacao — votos por candidato x município x zona, 2014-2026.
 
 Agrupa ``votacao_candidato_munzona_{ANO}`` dos anos 2014, 2016, 2018, 2020,
-2022 e 2024. Permite análises de ranking municipal, evolução histórica,
+2022, 2024 e 2026. Permite análises de ranking municipal, evolução histórica,
 soma por UF/partido.
 
 **Dataset pesado**: ~1.6GB ZIP total (mais pesado entre os TSE). Primeira
@@ -18,7 +18,7 @@ DATASET_ID = "tse_votacao"
 DATASET_TABLE = "votacao"
 
 _BASE_URL = "https://cdn.tse.jus.br/estatistica/sead/odsele/votacao_candidato_munzona"
-_ANOS = (2014, 2016, 2018, 2020, 2022, 2024)
+_ANOS = (2014, 2016, 2018, 2020, 2022, 2024, 2026)
 
 _SOURCES: tuple[tuple[str, str | None, str], ...] = tuple(
     (
@@ -34,11 +34,11 @@ DATASET_SPEC = DatasetSpec(
     url=_SOURCES[-1][0],
     table=DATASET_TABLE,
     ttl_days=30,
-    approx_size_mb=1600,
-    source="TSE — Portal de Dados Abertos (votacao_candidato_munzona, 2014-2024)",
+    approx_size_mb=2060,
+    source="TSE — Portal de Dados Abertos (votacao_candidato_munzona, 2014-2026)",
     description=(
         "Votos por candidato x município x zona em 6 ciclos eleitorais. "
-        "Federais: 2014, 2018, 2022. Municipais: 2016, 2020, 2024."
+        "Federais: 2014, 2018, 2022, 2026. Municipais: 2016, 2020, 2024."
     ),
     source_encoding="cp1252",
     csv_options={
@@ -58,7 +58,7 @@ DATASET_SPEC = DatasetSpec(
 FEATURE_META = FeatureMeta(
     name=DATASET_ID,
     description=(
-        "TSE votação por candidato x município x zona (2014-2024) com "
+        "TSE votação por candidato x município x zona (2014-2026) com "
         "consulta SQL via DuckDB. Tools: votos_candidato, top_votados_ano, "
         "ranking_municipio, evolucao_partido_ano. "
         "Opt-in: MCP_BRASIL_DATASETS=tse_votacao (~1.6GB, 5-10min primeira carga)."

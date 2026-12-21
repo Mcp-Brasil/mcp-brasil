@@ -359,10 +359,11 @@ async def resultado_nacional(
     Cargos disponíveis: presidente, governador, senador, deputado_federal,
     deputado_estadual, prefeito, vereador.
 
-    Eleições disponíveis: 2022 (federal) e 2024 (municipal).
+    Eleições mapeadas: 2022 e 2026 (gerais) e 2024 (municipal). O TSE tira do
+    CDN as eleições antigas; em dez/2026 os arquivos de 2022 já respondem 404.
 
     Args:
-        ano: Ano da eleição (ex: 2022, 2024).
+        ano: Ano da eleição (ex: 2026, 2024).
         cargo: Nome do cargo (ex: "presidente", "prefeito").
         turno: Turno da eleição (1 ou 2). Default: 1.
 
@@ -423,7 +424,7 @@ async def resultado_por_estado(
     Retorna a totalização de votos de cada candidato naquele estado.
 
     Args:
-        ano: Ano da eleição (ex: 2022, 2024).
+        ano: Ano da eleição (ex: 2026, 2024).
         cargo: Nome do cargo (ex: "presidente", "governador").
         uf: Sigla do estado (ex: "SP", "RJ", "PI").
         turno: Turno da eleição (1 ou 2). Default: 1.
@@ -481,7 +482,7 @@ async def mapa_resultado_estados(
     mais votado em cada UF com votos e percentual.
 
     Args:
-        ano: Ano da eleição (ex: 2022).
+        ano: Ano da eleição (ex: 2026).
         cargo: Nome do cargo (ex: "presidente").
         turno: Turno da eleição (1 ou 2). Default: 1.
 
@@ -532,12 +533,12 @@ async def listar_municipios_eleitorais(
     """Lista municípios eleitorais de uma UF com códigos TSE e IBGE.
 
     Retorna os municípios disponíveis para consulta de resultados por município.
-    Disponível apenas para eleições municipais (2024).
+    Disponível para as eleições mapeadas no CDN (2022, 2024 e 2026).
 
     Use o codigo_tse retornado como parâmetro para resultado_por_municipio().
 
     Args:
-        ano: Ano da eleição (ex: 2024).
+        ano: Ano da eleição (ex: 2024, 2026).
         uf: Sigla do estado (ex: "SP", "RJ").
         turno: Turno da eleição (1 ou 2). Default: 1.
 
@@ -579,15 +580,16 @@ async def resultado_por_municipio(
     """Mostra o resultado de uma eleição em um município específico.
 
     Retorna a totalização de votos de cada candidato no município.
-    Disponível para eleições federais (2022) e municipais (2024).
+    Disponível para eleições gerais (2022, 2026) e municipais (2024).
 
     Use listar_municipios_eleitorais() para obter o código TSE do município.
 
-    Cargos 2022: presidente, governador, senador, deputado_federal, deputado_estadual.
+    Cargos 2022 e 2026: presidente, governador, senador, deputado_federal,
+    deputado_estadual, deputado_distrital.
     Cargos 2024: prefeito, vereador.
 
     Args:
-        ano: Ano da eleição (ex: 2022, 2024).
+        ano: Ano da eleição (ex: 2026, 2024).
         cargo: Nome do cargo (ex: "presidente", "governador", "prefeito").
         uf: Sigla do estado (ex: "SP", "RJ").
         cod_tse: Código TSE do município (5 dígitos, ex: "71072" para São Paulo).

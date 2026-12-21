@@ -23,7 +23,7 @@ async def info_tse_votacao(ctx: Context) -> str:
     await ctx.info("Consultando estado do cache TSE votação...")
     st = await get_status(DATASET_SPEC)
     return (
-        "**TSE votação 2014-2024 — cache**\n\n"
+        "**TSE votação 2014-2026 — cache**\n\n"
         f"- Cached: {'sim' if st['cached'] else 'não'}\n"
         f"- Linhas: {format_number_br(st['row_count'], 0) if st['cached'] else '—'}\n"
         f"- Tamanho: {st['size_bytes'] / 1024 / 1024:.1f} MB\n"
@@ -87,7 +87,7 @@ async def top_votados_cargo(
     Args:
         cargo: Cargo (ex: 'PRESIDENTE', 'GOVERNADOR', 'DEPUTADO FEDERAL',
             'PREFEITO').
-        ano: Ano eleitoral (2014, 2016, 2018, 2020, 2022, 2024). Padrão: todos.
+        ano: Ano eleitoral (2014, 2016, 2018, 2020, 2022, 2024, 2026). Padrão: todos.
         uf: UF opcional.
         limite: Máx. (padrão 20, máx 100).
 

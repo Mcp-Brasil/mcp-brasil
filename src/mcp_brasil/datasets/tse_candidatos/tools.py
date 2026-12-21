@@ -19,7 +19,7 @@ from .constants import COLUNAS_DISTINCT_PERMITIDAS
 
 
 async def info_tse_candidatos(ctx: Context) -> str:
-    """Estado do cache local do dataset TSE candidatos 2024.
+    """Estado do cache local do dataset TSE candidatos 2014-2026.
 
     Returns:
         Tamanho, linhas, idade e fonte do cache.
@@ -27,7 +27,7 @@ async def info_tse_candidatos(ctx: Context) -> str:
     await ctx.info("Consultando estado do cache TSE candidatos...")
     st = await get_status(DATASET_SPEC)
     return (
-        "**TSE candidatos 2024 — cache**\n\n"
+        "**TSE candidatos 2014-2026 — cache**\n\n"
         f"- Cached: {'sim' if st['cached'] else 'não'}\n"
         f"- Linhas: {format_number_br(st['row_count'], 0) if st['cached'] else '—'}\n"
         f"- Tamanho: {st['size_bytes'] / 1024 / 1024:.1f} MB\n"
@@ -113,7 +113,7 @@ async def buscar_candidatos(
     ano: int | None = None,
     limite: int = 30,
 ) -> str:
-    """Busca candidatos nas eleições 2014-2024 por filtros combinados.
+    """Busca candidatos nas eleições 2014-2026 por filtros combinados.
 
     Pelo menos um filtro é recomendado. Todos os filtros de texto são
     case/accent-insensitive. CPF, título eleitoral e e-mail são
@@ -128,7 +128,7 @@ async def buscar_candidatos(
         partido: Sigla do partido (ex: 'PT', 'PL', 'MDB').
         situacao_turno: Resultado — ex: 'ELEITO', 'NÃO ELEITO', 'SUPLENTE'.
         genero: 'MASCULINO' / 'FEMININO'.
-        ano: Ano eleitoral (2014, 2016, 2018, 2020, 2022 ou 2024).
+        ano: Ano eleitoral (2014, 2016, 2018, 2020, 2022, 2024 ou 2026).
             Se omitido, inclui todos os anos.
         limite: Máximo de linhas (padrão 30, máx 200).
 
@@ -217,7 +217,7 @@ async def resumo_cargo_partido(
 
     Args:
         cargo: Nome do cargo (ex: 'PREFEITO', 'DEPUTADO FEDERAL').
-        ano: Filtra por ano eleitoral (2014, 2016, 2018, 2020, 2022, 2024).
+        ano: Filtra por ano eleitoral (2014, 2016, 2018, 2020, 2022, 2024, 2026).
             Se omitido, soma todos os anos disponíveis.
         limite: Quantidade de partidos no ranking.
 
@@ -353,7 +353,7 @@ async def ranking_anual_eleitos(
     ctx: Context,
     cargo: str = "PREFEITO",
 ) -> str:
-    """Evolução anual de candidatos e eleitos para um cargo (2014-2024).
+    """Evolução anual de candidatos e eleitos para um cargo (2014-2026).
 
     Útil para comparar ciclos eleitorais.
 

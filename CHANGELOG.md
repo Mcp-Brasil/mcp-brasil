@@ -2,6 +2,14 @@
 
 Todas as mudanças notáveis do mcp-brasil estão documentadas neste arquivo.
 
+## [Unreleased]
+
+### Features
+
+- **tse:** eleições gerais de 2026 no CDN de resultados (presidente 6257/6258; governador, senador e deputados 6259/6260). `resultado_nacional`, `resultado_por_estado`, `mapa_resultado_estados`, `apuracao_status`, `resultado_por_municipio` e `listar_municipios_eleitorais` aceitam `ano=2026`. A partir de 2026 o resultado por UF e nacional sai em `dados/<uf>/...-u.json` (o CDN não publica mais `dados-simplificados/...-r.json`); vice e coligação passam a vir preenchidos nesse formato
+- **tse:** eleição ainda não publicada (ex.: 2028) responde "ainda não publicados pelo TSE"; cargo sem 2º turno (deputados, senador) ou fora da eleição do ano diz o motivo em vez de só "não mapeada". HTTP 403 do DivulgaCandContas vira erro que diz que é bloqueio da fonte
+- **tse_candidatos, tse_bens, tse_votacao, tse_redes_sociais:** arquivos de 2026 do portal de dados abertos do TSE (mesmo schema de 2024). **tse_fefc:** 2022 e 2026, que o TSE passou a publicar
+
 ## [0.15.2] - 2026-12-21
 
 Falha da fonte deixa de parecer resultado vazio em mais quatro features.

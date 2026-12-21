@@ -19,11 +19,11 @@ Valores permitidos (snake_case, separados por vírgula):
 | ID | Fonte | Período | Tamanho ZIP | Features |
 |---|---|---|---:|---|
 | `spu_siapa` | SPU — SIAPA completo (imóveis da União) | snapshot 2026 | ~220 MB | 8 tools |
-| `tse_candidatos` | TSE — candidatos de todas as eleições | 2014-2024 | ~290 MB | 8 tools |
-| `tse_bens` | TSE — bens declarados | 2014-2024 | ~205 MB | 5 tools |
-| `tse_votacao` | TSE — votos candidato × município × zona | 2014-2024 | ~1.6 GB | 6 tools |
-| `tse_redes_sociais` | TSE — URLs Instagram/Facebook/Twitter | 2018-2024 | ~34 MB | 4 tools |
-| `tse_fefc` | TSE — Fundo Eleitoral (partido × gênero) | 2020, 2024 | ~5 MB | 4 tools |
+| `tse_candidatos` | TSE — candidatos de todas as eleições | 2014-2026 | ~294 MB | 8 tools |
+| `tse_bens` | TSE — bens declarados | 2014-2026 | ~209 MB | 5 tools |
+| `tse_votacao` | TSE — votos candidato × município × zona | 2014-2026 | ~2.1 GB | 6 tools |
+| `tse_redes_sociais` | TSE — URLs Instagram/Facebook/Twitter | 2018-2026 | ~37 MB | 4 tools |
+| `tse_fefc` | TSE — Fundo Eleitoral (partido × gênero) | 2020-2026 | ~6 MB | 4 tools |
 
 ## Primeira carga
 
@@ -89,7 +89,7 @@ apenas em ambientes de análise offline.
 - `resumo_cargo_partido(cargo, ano)`
 - `resumo_perfil_eleitos(cargo, ano)` — gênero, raça, escolaridade dos eleitos
 - `top_municipios_candidatos(uf, ano)`
-- `ranking_anual_eleitos(cargo)` — série histórica 2014-2024
+- `ranking_anual_eleitos(cargo)` — série histórica 2014-2026
 - `refrescar_tse_candidatos`
 
 ### `tse_bens`

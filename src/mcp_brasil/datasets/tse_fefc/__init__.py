@@ -4,7 +4,7 @@ Relatórios TSE de distribuição do Fundo Especial de Financiamento de
 Campanha (FEFC, criado em 2017 pela Lei 13.487) e do Fundo Partidário,
 agregados por partido x UF x gênero x cor/raça.
 
-Anos disponíveis: 2020, 2024 (TSE pulou 2022).
+Anos disponíveis: 2020, 2022, 2024, 2026.
 
 Ativação: ``MCP_BRASIL_DATASETS=tse_fefc``.
 """
@@ -17,7 +17,7 @@ DATASET_ID = "tse_fefc"
 DATASET_TABLE = "fefc_genero"
 
 _BASE_URL = "https://cdn.tse.jus.br/estatistica/sead/odsele/fefc_fp"
-_ANOS = (2020, 2024)
+_ANOS = (2020, 2022, 2024, 2026)
 
 # fefc_genero_YYYY.csv é o arquivo agregado partido x gênero dentro de cada ZIP.
 _SOURCES: tuple[tuple[str, str | None, str], ...] = tuple(
@@ -34,11 +34,11 @@ DATASET_SPEC = DatasetSpec(
     url=_SOURCES[-1][0],
     table=DATASET_TABLE,
     ttl_days=30,
-    approx_size_mb=5,
-    source="TSE — Portal de Dados Abertos (fefc_fp 2020/2024)",
+    approx_size_mb=6,
+    source="TSE — Portal de Dados Abertos (fefc_fp 2020-2026)",
     description=(
         "Distribuição do Fundo Especial de Financiamento de Campanha (FEFC) "
-        "por partido x gênero, eleições 2020 e 2024."
+        "por partido x gênero, eleições 2020, 2022, 2024 e 2026."
     ),
     source_encoding="cp1252",
     csv_options={
@@ -58,7 +58,7 @@ DATASET_SPEC = DatasetSpec(
 FEATURE_META = FeatureMeta(
     name=DATASET_ID,
     description=(
-        "TSE FEFC 2020/2024 — distribuição do Fundo Eleitoral por partido "
+        "TSE FEFC 2020-2026 — distribuição do Fundo Eleitoral por partido "
         "e gênero com consulta SQL via DuckDB. Opt-in: MCP_BRASIL_DATASETS=tse_fefc."
     ),
     version="0.1.0",

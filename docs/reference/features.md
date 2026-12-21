@@ -773,9 +773,9 @@ Fonte: SPU via painel Patrimônio de Todos.
 
 ---
 
-### `tse_candidatos` — TSE candidatos 2014-2024 (8 tools)
+### `tse_candidatos` — TSE candidatos 2014-2026 (8 tools)
 
-~4M candidatos de todas as eleições 2014-2024 (municipais e federais) via UNION ALL BY NAME.
+~4M candidatos de todas as eleições 2014-2026 (municipais e federais) via UNION ALL BY NAME.
 
 | Tool | Descrição |
 |------|-----------|
@@ -785,14 +785,14 @@ Fonte: SPU via painel Patrimônio de Todos.
 | `tse_candidatos_resumo_cargo_partido` | Eleitos por partido num cargo/ano |
 | `tse_candidatos_resumo_perfil_eleitos` | Perfil demográfico dos eleitos (gênero, raça, escolaridade) |
 | `tse_candidatos_top_municipios_candidatos` | Top municípios de uma UF |
-| `tse_candidatos_ranking_anual_eleitos` | Série histórica 2014-2024 de candidaturas e eleitos |
+| `tse_candidatos_ranking_anual_eleitos` | Série histórica 2014-2026 de candidaturas e eleitos |
 | `tse_candidatos_refrescar_tse_candidatos` | Força re-download |
 
 **Chave:** Nenhuma · **PII:** CPF, título eleitoral, email (mascarados por default)
 
 ---
 
-### `tse_bens` — TSE bens declarados 2014-2024 (5 tools)
+### `tse_bens` — TSE bens declarados 2014-2026 (5 tools)
 
 Bens declarados por candidatos em 6 ciclos eleitorais. Join via `sq_candidato` com `tse_candidatos` (cross-DB).
 
@@ -808,7 +808,7 @@ Bens declarados por candidatos em 6 ciclos eleitorais. Join via `sq_candidato` c
 
 ---
 
-### `tse_votacao` — TSE votação 2014-2024 (6 tools)
+### `tse_votacao` — TSE votação 2014-2026 (6 tools)
 
 Votos recebidos por candidato × município × zona em 6 eleições. Dataset **grande** (~1.6GB).
 
@@ -825,7 +825,7 @@ Votos recebidos por candidato × município × zona em 6 eleições. Dataset **g
 
 ---
 
-### `tse_redes_sociais` — TSE redes sociais 2018-2024 (4 tools)
+### `tse_redes_sociais` — TSE redes sociais 2018-2026 (4 tools)
 
 URLs de Instagram/Facebook/Twitter/TikTok/YouTube/Kwai declaradas por candidatos.
 
@@ -840,7 +840,7 @@ URLs de Instagram/Facebook/Twitter/TikTok/YouTube/Kwai declaradas por candidatos
 
 ---
 
-### `tse_fefc` — TSE Fundo Eleitoral 2020/2024 (4 tools)
+### `tse_fefc` — TSE Fundo Eleitoral 2020-2026 (4 tools)
 
 Distribuição do Fundo Especial de Financiamento de Campanha (FEFC) por partido × gênero.
 
@@ -851,4 +851,4 @@ Distribuição do Fundo Especial de Financiamento de Campanha (FEFC) por partido
 | `tse_fefc_fefc_por_partido_genero` | Auditoria da cota de 30% para candidatas mulheres |
 | `tse_fefc_valores_distintos_fefc` | Valores únicos de colunas categóricas |
 
-**Chave:** Nenhuma · **Anos disponíveis:** 2020 e 2024 (TSE pulou 2022)
+**Chave:** Nenhuma · **Anos disponíveis:** 2020, 2022, 2024 e 2026
