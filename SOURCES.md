@@ -123,8 +123,10 @@ Este documento descreve, fonte por fonte, a licença declarada e as restrições
 
 ### 3.2. `jurisprudencia` — STF, STJ, TST
 
-- **Origem**: portais oficiais de busca (web)
-- **Licença**: acórdãos publicados são informação pública (LAI); marca dos tribunais permanece com eles
+- **Origem**: STF e TST pelos backends dos portais oficiais de busca (web). STJ pelo Portal de Dados Abertos do STJ (`dadosabertos.web.stj.jus.br`, CKAN), datasets "Espelhos de acórdãos" de cada órgão julgador, um JSON por mês desde 2022-05
+- **Licença**: acórdãos publicados são informação pública (LAI); marca dos tribunais permanece com eles. Os espelhos de acórdãos do STJ são publicados sob **Creative Commons Atribuição (CC-BY)**
+- **Atribuição**: Superior Tribunal de Justiça — Portal de Dados Abertos (a tool do STJ cita a fonte em cada resposta)
+- **Limite**: a busca do STJ cobre só os meses mais recentes (até 6); o SCON (`scon.stj.jus.br`) bloqueia clientes automatizados com desafio do Cloudflare e não é usado
 - **Risco**: scraping pode violar TOS dos portais; rate limiting próprio
 
 ---

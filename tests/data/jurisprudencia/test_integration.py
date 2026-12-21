@@ -13,20 +13,19 @@ CLIENT_MODULE = "mcp_brasil.data.jurisprudencia.client"
 
 class TestToolsRegistered:
     @pytest.mark.asyncio
-    async def test_all_5_tools_registered(self) -> None:
+    async def test_all_6_tools_registered(self) -> None:
         async with Client(mcp) as c:
             tool_list = await c.list_tools()
             names = {t.name for t in tool_list}
             expected = {
                 "buscar_jurisprudencia_stf",
+                "buscar_jurisprudencia_stj",
                 "buscar_jurisprudencia_tst",
                 "buscar_sumulas",
                 "buscar_repercussao_geral",
                 "buscar_informativos",
             }
             assert expected.issubset(names), f"Missing: {expected - names}"
-            # STJ: SCON atrás de desafio do Cloudflare, tool desligada (#26).
-            assert "buscar_jurisprudencia_stj" not in names
 
     @pytest.mark.asyncio
     async def test_tools_have_docstrings(self) -> None:
