@@ -2,11 +2,13 @@
 
 Todas as mudanças notáveis do mcp-brasil estão documentadas neste arquivo.
 
-## [Unreleased]
+## [0.15.2] - 2026-12-21
+
+Falha da fonte deixa de parecer resultado vazio em mais quatro features.
 
 ### Bug Fixes
 
-- **falha de fonte vira erro (continuação do #62):** `dados_gov_br`, `saude`, `transparencia` e `senado` deixam de responder "nenhum resultado" quando a API de origem falha (erro HTTP, timeout, bloqueio 403, resposta não JSON ou em formato inesperado). A mensagem diz qual fonte falhou, o que aconteceu e se vale tentar de novo; resultado realmente vazio continua como "nenhum resultado". Helpers `source_failure`, `unexpected_response` e `retry_hint` em `_shared/http_client.py`
+- **falha de fonte vira erro (continuação do #62, #74):** `dados_gov_br`, `saude`, `transparencia` e `senado` deixam de responder "nenhum resultado" quando a API de origem falha (erro HTTP, timeout, bloqueio 403, resposta não JSON ou em formato inesperado). A mensagem diz qual fonte falhou, o que aconteceu e se vale tentar de novo; resultado realmente vazio continua como "nenhum resultado". Helpers `source_failure`, `unexpected_response` e `retry_hint` em `_shared/http_client.py`
 - **dados_gov_br:** as 12 funções do client engoliam qualquer erro, inclusive a falta de `DADOS_GOV_BR_API_KEY`, e devolviam lista vazia ou "não encontrado". Agora a falha vira erro da tool; "não encontrado" só com HTTP 404 ou corpo vazio
 - **transparencia:** `buscar_sancoes` dizia "nenhuma sanção" quando CEIS, CNEP, CEPIM ou CEAF falhavam, ou quando faltava a chave. Agora avisa quais bases não foram consultadas e dá erro se nenhuma respondeu. Resposta 200 em formato inesperado deixa de virar lista vazia em todas as listagens, e as falhas sem status HTTP conhecido dizem que são falha da fonte
 - **saude:** CNES/DataSUS, InfoDengue e InfoGripe dizem qual fonte falhou e por quê, no lugar da mensagem genérica. Objeto sem lista, resposta do InfoDengue que não é lista e arquivo do InfoGripe que não é o CSV esperado viram erro. `resumo_rede_municipal` e `comparar_municipios` mostram "indisponível" em vez de 0 quando uma consulta falha, e `resumo_rede_municipal` deixa de dizer "API indisponível" para município realmente sem dados
