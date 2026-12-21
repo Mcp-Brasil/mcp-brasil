@@ -1,7 +1,7 @@
-"""Feature tse_candidatos — registro de candidatos, eleições 2014-2024.
+"""Feature tse_candidatos — registro de candidatos, eleições 2014-2026.
 
 Agrupa os arquivos ``consulta_cand_{ANO}`` dos anos eleitorais 2014, 2016,
-2018, 2020, 2022 e 2024 em uma única view DuckDB. Inclui eleições municipais
+2018, 2020, 2022, 2024 e 2026 em uma única view DuckDB. Inclui eleições municipais
 e federais/estaduais.
 
 Schema varia entre anos (2016 tem colunas extras; nomes de e-mail mudam
@@ -19,7 +19,7 @@ DATASET_ID = "tse_candidatos"
 DATASET_TABLE = "candidatos"
 
 _BASE_URL = "https://cdn.tse.jus.br/estatistica/sead/odsele/consulta_cand"
-_ANOS = (2014, 2016, 2018, 2020, 2022, 2024)
+_ANOS = (2014, 2016, 2018, 2020, 2022, 2024, 2026)
 
 _SOURCES: tuple[tuple[str, str | None, str], ...] = tuple(
     (
@@ -35,10 +35,10 @@ DATASET_SPEC = DatasetSpec(
     url=_SOURCES[-1][0],  # unused when sources is set; kept for manifest
     table=DATASET_TABLE,
     ttl_days=30,
-    approx_size_mb=290,  # sum of all years combined
-    source="TSE — Portal de Dados Abertos (consulta_cand, 2014-2024)",
+    approx_size_mb=294,  # sum of all years combined
+    source="TSE — Portal de Dados Abertos (consulta_cand, 2014-2026)",
     description=(
-        "Candidatos de todas as eleições 2014-2024 (municipais e federais). "
+        "Candidatos de todas as eleições 2014-2026 (municipais e federais). "
         "~4M registros consolidados via UNION ALL BY NAME."
     ),
     source_encoding="cp1252",
@@ -66,7 +66,7 @@ DATASET_SPEC = DatasetSpec(
 FEATURE_META = FeatureMeta(
     name=DATASET_ID,
     description=(
-        "TSE candidatos 2014-2024 — ~4M candidatos de 6 eleições com consulta "
+        "TSE candidatos 2014-2026 — ~4M candidatos de 7 eleições com consulta "
         "SQL via DuckDB. Inclui prefeitos, vereadores, deputados, senadores, "
         "governadores e presidente. Filtro por ano disponível. "
         "Opt-in: MCP_BRASIL_DATASETS=tse_candidatos."

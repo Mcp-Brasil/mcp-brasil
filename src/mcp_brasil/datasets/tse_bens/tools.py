@@ -36,7 +36,7 @@ def _parse_br_number(v: Any) -> float:
 
 
 async def info_tse_bens(ctx: Context) -> str:
-    """Estado do cache local do dataset TSE bens 2024.
+    """Estado do cache local do dataset TSE bens 2014-2026.
 
     Returns:
         Métricas básicas do cache.
@@ -44,7 +44,7 @@ async def info_tse_bens(ctx: Context) -> str:
     await ctx.info("Consultando estado do cache TSE bens...")
     st = await get_status(DATASET_SPEC)
     return (
-        "**TSE bens 2024 — cache**\n\n"
+        "**TSE bens 2014-2026 — cache**\n\n"
         f"- Cached: {'sim' if st['cached'] else 'não'}\n"
         f"- Linhas: {format_number_br(st['row_count'], 0) if st['cached'] else '—'}\n"
         f"- Tamanho: {st['size_bytes'] / 1024 / 1024:.1f} MB\n"
@@ -114,7 +114,7 @@ async def top_patrimonios_cargo(
     Args:
         cargo: Cargo a filtrar (ex: 'PREFEITO', 'DEPUTADO FEDERAL').
         uf: UF opcional.
-        ano: Ano eleitoral (2014-2024). Se omitido, usa todos os anos.
+        ano: Ano eleitoral (2014-2026). Se omitido, usa todos os anos.
         limite: Quantidade de candidatos (padrão 20, máx 100).
 
     Returns:
@@ -241,7 +241,7 @@ async def resumo_tipos_bens(
     """Distribuição de bens declarados por tipo (imóvel, veículo, etc.).
 
     Args:
-        ano: Ano eleitoral opcional (2014-2024). Default: todos.
+        ano: Ano eleitoral opcional (2014-2026). Default: todos.
         top: Número de tipos no ranking.
 
     Returns:

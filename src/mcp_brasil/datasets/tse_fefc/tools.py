@@ -38,7 +38,7 @@ async def info_tse_fefc(ctx: Context) -> str:
     await ctx.info("Consultando estado do cache TSE FEFC...")
     st = await get_status(DATASET_SPEC)
     return (
-        "**TSE FEFC 2020/2024 — cache**\n\n"
+        "**TSE FEFC 2020-2026 — cache**\n\n"
         f"- Cached: {'sim' if st['cached'] else 'não'}\n"
         f"- Linhas: {format_number_br(st['row_count'], 0) if st['cached'] else '—'}\n"
         f"- Tamanho: {st['size_bytes'] / 1024 / 1024:.1f} MB\n"
@@ -53,7 +53,7 @@ async def fefc_por_partido(
     """Recebimento do Fundo Eleitoral por partido.
 
     Args:
-        ano: Ano eleitoral (2020 ou 2024). Default: todos.
+        ano: Ano eleitoral (2020, 2022, 2024 ou 2026). Default: todos.
         top: Máx partidos no ranking (padrão 30).
 
     Returns:
@@ -101,7 +101,7 @@ async def fefc_por_partido_genero(
     mulheres. Esta tool expõe quanto efetivamente foi destinado.
 
     Args:
-        ano: Ano eleitoral (2020 ou 2024).
+        ano: Ano eleitoral (2020, 2022, 2024 ou 2026).
 
     Returns:
         Tabela partido x feminino x masculino x % feminino.

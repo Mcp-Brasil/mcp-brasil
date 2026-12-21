@@ -14,8 +14,10 @@ from mcp_brasil._shared.rate_limiter import RateLimiter
 from mcp_brasil.exceptions import HttpClientError
 
 from .constants import (
+    ANO_RESULTADO_REGIONAL_UNIFICADO,
     CANDIDATURA_URL,
     CARGO_CODES_CDN,
+    CARGOS_PROPORCIONAIS_CDN,
     ELEICAO_URL,
     ELEICOES_CDN,
     PRESTADOR_URL,
@@ -47,6 +49,29 @@ async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
     """GET request with rate limiting for TSE API."""
     async with _rate_limiter:
         return await http_get(url, params=params)
+
+
+async def _get_divulga(url: str) -> Any:
+    """GET no DivulgaCandContas, com mensagem clara quando o acesso é recusado.
+
+    O DivulgaCandContas fica atrás de uma CDN (Akamai) que pode responder
+    "Access Denied" (HTTP 403) a clientes automatizados. Isso é bloqueio da
+    fonte, não ausência de candidato, então vira erro explícito.
+    """
+    try:
+        return await _get(url)
+    except HttpClientError as exc:
+        if exc.status_code == 403:
+            raise HttpClientError(
+                "O DivulgaCandContas do TSE (divulgacandcontas.tse.jus.br) recusou o "
+                "acesso (HTTP 403, bloqueio da CDN a clientes automatizados). Isso é "
+                "falha da fonte, não ausência de dados. Para resultados use as "
+                "ferramentas do CDN de resultados (resultado_nacional, "
+                "resultado_por_estado, resultado_por_municipio); para candidaturas, "
+                "os dados abertos em https://dadosabertos.tse.jus.br.",
+                status_code=403,
+            ) from exc
+        raise
 
 
 async def _get_cdn(url: str) -> Any | None:
@@ -220,7 +245,7 @@ def _parse_presta_contas(raw: dict[str, Any]) -> PrestaContas:
 
 async def anos_eleitorais() -> list[int]:
     """List available electoral years."""
-    data = await _get(f"{ELEICAO_URL}/anos-eleitorais")
+    data = await _get_divulga(f"{ELEICAO_URL}/anos-eleitorais")
     if isinstance(data, list):
         return [int(a) for a in data if a is not None]
     return []
@@ -228,19 +253,19 @@ async def anos_eleitorais() -> list[int]:
 
 async def listar_eleicoes() -> list[Eleicao]:
     """List ordinary elections."""
-    data = await _get(f"{ELEICAO_URL}/ordinarias")
+    data = await _get_divulga(f"{ELEICAO_URL}/ordinarias")
     return [_parse_eleicao(e) for e in _safe_list(data, "eleicoes")]
 
 
 async def listar_eleicoes_suplementares(ano: int, uf: str) -> list[Eleicao]:
     """List supplementary elections for a year and state."""
-    data = await _get(f"{ELEICAO_URL}/suplementares/{ano}/{uf.upper()}")
+    data = await _get_divulga(f"{ELEICAO_URL}/suplementares/{ano}/{uf.upper()}")
     return [_parse_eleicao(e) for e in _safe_list(data, "eleicoes_suplementares")]
 
 
 async def listar_estados_suplementares(ano: int) -> list[str]:
     """List states with supplementary elections in a given year."""
-    data = await _get(f"{ELEICAO_URL}/estados/{ano}/ano")
+    data = await _get_divulga(f"{ELEICAO_URL}/estados/{ano}/ano")
     if isinstance(data, list):
         return [str(e.get("uf", "")) for e in data if isinstance(e, dict) and e.get("uf")]
     return []
@@ -249,7 +274,7 @@ async def listar_estados_suplementares(ano: int) -> list[str]:
 async def listar_cargos(eleicao_id: int, municipio: int) -> list[Cargo]:
     """List positions available in a municipality for an election."""
     url = f"{ELEICAO_URL}/listar/municipios/{eleicao_id}/{municipio}/cargos"
-    data = await _get(url)
+    data = await _get_divulga(url)
     if isinstance(data, dict):
         cargos_raw = data.get("cargos", [])
         return [_parse_cargo(c) for c in _safe_list(cargos_raw, "cargos")]
@@ -264,7 +289,7 @@ async def listar_candidatos(
 ) -> list[CandidatoResumo]:
     """List candidates for a specific position in a municipality."""
     url = f"{CANDIDATURA_URL}/listar/{ano}/{municipio}/{eleicao_id}/{cargo}/candidatos"
-    data = await _get(url)
+    data = await _get_divulga(url)
     if isinstance(data, dict):
         cands_raw = data.get("candidatos", [])
         return [_parse_candidato_resumo(c) for c in _safe_list(cands_raw, "candidatos")]
@@ -279,7 +304,7 @@ async def buscar_candidato(
 ) -> Candidato | None:
     """Get full details for a candidate."""
     url = f"{CANDIDATURA_URL}/buscar/{ano}/{municipio}/{eleicao_id}/candidato/{candidato_id}"
-    data = await _get(url)
+    data = await _get_divulga(url)
     if isinstance(data, dict) and data.get("id"):
         return _parse_candidato(data)
     return None
@@ -293,7 +318,7 @@ async def resultado_eleicao(
 ) -> list[ResultadoCandidato]:
     """Get election results ranked by votes for a position in a municipality."""
     url = f"{CANDIDATURA_URL}/listar/{ano}/{municipio}/{eleicao_id}/{cargo}/candidatos"
-    data = await _get(url)
+    data = await _get_divulga(url)
     if isinstance(data, dict):
         cands_raw = data.get("candidatos", [])
         resultados = [_parse_resultado_candidato(c) for c in _safe_list(cands_raw, "resultado")]
@@ -302,6 +327,35 @@ async def resultado_eleicao(
 
 
 # --- CDN de Resultados (resultados.tse.jus.br) ---
+
+
+def _eleicoes_disponiveis() -> str:
+    anos_disponiveis = sorted({(a, t) for a, t, _ in ELEICOES_CDN})
+    return ", ".join(f"{a} T{t}" for a, t in anos_disponiveis)
+
+
+def _erro_eleicao_nao_mapeada(ano: int, turno: int, cargo_code: str | None = None) -> ValueError:
+    """Monta o erro de eleição fora do mapeamento, dizendo o motivo provável."""
+    disponiveis = _eleicoes_disponiveis()
+    ultimo_ano = max(a for a, _, _ in ELEICOES_CDN)
+    if ano > ultimo_ano and ano % 2 == 0:
+        return ValueError(
+            f"Resultados da eleição de {ano} ainda não publicados pelo TSE no CDN de "
+            f"resultados (resultados.tse.jus.br). Disponíveis: {disponiveis}."
+        )
+    if cargo_code is None:
+        return ValueError(f"Eleição {ano} turno {turno} não mapeada. Disponíveis: {disponiveis}")
+    motivo = ""
+    if turno == 2 and cargo_code in CARGOS_PROPORCIONAIS_CDN:
+        motivo = " Cargos proporcionais (deputados e vereador) não têm 2º turno."
+    elif any(a == ano and c == cargo_code for a, _, c in ELEICOES_CDN):
+        motivo = f" Esse cargo não teve {turno}º turno em {ano}."
+    elif any(a == ano for a, _, _ in ELEICOES_CDN):
+        motivo = f" Esse cargo não foi disputado em {ano}."
+    return ValueError(
+        f"Eleição {ano} turno {turno} cargo {cargo_code} não mapeada.{motivo} "
+        f"Disponíveis: {disponiveis}"
+    )
 
 
 def _resolve_eleicao_any(ano: int, turno: int = 1) -> tuple[str, str, str]:
@@ -315,9 +369,7 @@ def _resolve_eleicao_any(ano: int, turno: int = 1) -> tuple[str, str, str]:
     for (a, t, _), val in ELEICOES_CDN.items():
         if a == ano and t == turno:
             return val
-    anos_disponiveis = sorted({(a, t) for a, t, _ in ELEICOES_CDN})
-    disponiveis = ", ".join(f"{a} T{t}" for a, t in anos_disponiveis)
-    raise ValueError(f"Eleição {ano} turno {turno} não mapeada. Disponíveis: {disponiveis}")
+    raise _erro_eleicao_nao_mapeada(ano, turno)
 
 
 def _resolve_eleicao(ano: int, cargo_code: str, turno: int = 1) -> tuple[str, str, str]:
@@ -326,6 +378,7 @@ def _resolve_eleicao(ano: int, cargo_code: str, turno: int = 1) -> tuple[str, st
     O CDN do TSE usa election codes separados por tipo de cargo:
     2022: 544/545 = presidente, 546/547 = governador+senador+deputados
     2024: 619/620 = prefeito+vereador
+    2026: 6257/6258 = presidente, 6259/6260 = governador+senador+deputados
 
     Returns:
         (ciclo, padded, unpadded) ex: ("ele2022", "000544", "544")
@@ -337,12 +390,7 @@ def _resolve_eleicao(ano: int, cargo_code: str, turno: int = 1) -> tuple[str, st
     """
     key = (ano, turno, cargo_code)
     if key not in ELEICOES_CDN:
-        anos_disponiveis = sorted({(a, t) for a, t, _ in ELEICOES_CDN})
-        disponiveis = ", ".join(f"{a} T{t}" for a, t in anos_disponiveis)
-        raise ValueError(
-            f"Eleição {ano} turno {turno} cargo {cargo_code} não mapeada. "
-            f"Disponíveis: {disponiveis}"
-        )
+        raise _erro_eleicao_nao_mapeada(ano, turno, cargo_code)
     return ELEICOES_CDN[key]
 
 
@@ -365,14 +413,25 @@ def _resolve_cargo(cargo: str) -> str:
     return CARGO_CODES_CDN[cargo_lower]
 
 
-def _parse_resultado_cdn(raw: dict[str, Any]) -> ResultadoCDN:
+def _nome_vice(raw: dict[str, Any]) -> str | None:
+    """Vice/suplente: ``nv`` (formato antigo) ou ``vs`` (lista, formato 2026)."""
+    if raw.get("nv"):
+        return str(raw["nv"])
+    vices = raw.get("vs")
+    if isinstance(vices, list) and vices and isinstance(vices[0], dict):
+        nome = vices[0].get("nmu") or vices[0].get("nm")
+        return str(nome) if nome else None
+    return None
+
+
+def _parse_resultado_cdn(raw: dict[str, Any], coligacao: str | None = None) -> ResultadoCDN:
     """Parse a candidate result from CDN JSON."""
     return ResultadoCDN(
         sequencia=raw.get("seq"),
         nome=raw.get("nm"),
         numero=raw.get("n"),
-        nome_vice=raw.get("nv"),
-        coligacao=raw.get("cc"),
+        nome_vice=_nome_vice(raw),
+        coligacao=raw.get("cc") or coligacao,
         votos=_safe_int(raw.get("vap")),
         percentual=raw.get("pvap"),
         eleito=raw.get("e") == "s",
@@ -405,8 +464,12 @@ async def resultado_simplificado(
 ) -> ResultadoRegiao | None:
     """Busca resultado simplificado de um cargo em uma região.
 
+    Até 2024 o CDN publica ``dados-simplificados/...-r.json``. A partir de 2026
+    o resultado por UF/nacional sai em ``dados/<uf>/...-u.json`` (formato
+    unificado, o mesmo dos arquivos por município).
+
     Args:
-        ano: Ano da eleição (ex: 2022, 2024).
+        ano: Ano da eleição (ex: 2022, 2024, 2026).
         cargo: Nome do cargo (ex: "presidente", "governador", "prefeito").
         uf: Sigla da UF ou "br" para nacional.
         turno: Turno da eleição (1 ou 2).
@@ -417,6 +480,16 @@ async def resultado_simplificado(
     cargo_code = _resolve_cargo(cargo)
     ciclo, padded, unpadded = _resolve_eleicao(ano, cargo_code, turno)
     uf_lower = uf.lower().strip()
+
+    if ano >= ANO_RESULTADO_REGIONAL_UNIFICADO:
+        url = (
+            f"{RESULTADOS_CDN_BASE}/{ciclo}/{unpadded}/"
+            f"dados/{uf_lower}/{uf_lower}-c{cargo_code}-e{padded}-u.json"
+        )
+        data = await _get_cdn(url)
+        if not isinstance(data, dict) or "carg" not in data:
+            return None
+        return _parse_resultado_unificado(data)
 
     url = (
         f"{RESULTADOS_CDN_BASE}/{ciclo}/{unpadded}/"
@@ -505,9 +578,10 @@ def _parse_resultado_unificado(data: dict[str, Any]) -> ResultadoRegiao:
 
     for cargo in data.get("carg", []):
         for agr in cargo.get("agr", []):
+            coligacao = agr.get("com") or agr.get("nm")
             for partido in agr.get("par", []):
                 for cand in partido.get("cand", []):
-                    candidatos.append(_parse_resultado_cdn(cand))
+                    candidatos.append(_parse_resultado_cdn(cand, coligacao))
 
     candidatos.sort(key=lambda c: c.votos or 0, reverse=True)
 
@@ -605,13 +679,13 @@ async def resultado_municipio(
 ) -> ResultadoRegiao | None:
     """Busca resultado de um cargo em um município específico.
 
-    Disponível para eleições federais (2022) e municipais (2024).
+    Disponível para eleições gerais (2022, 2026) e municipais (2024).
     O CDN usa formatos diferentes por ano:
-    - 2024: formato unificado (-u.json) com nomes de candidatos
+    - 2024 em diante: formato unificado (-u.json) com nomes de candidatos
     - 2022: formato votos (-v.json) sem nomes (enriquecido via dados estaduais)
 
     Args:
-        ano: Ano da eleição (ex: 2022, 2024).
+        ano: Ano da eleição (ex: 2022, 2024, 2026).
         cargo: Nome do cargo (ex: "presidente", "prefeito", "governador").
         uf: Sigla da UF (ex: "SP").
         cod_tse: Código TSE do município (5 dígitos, ex: "71072").
@@ -624,7 +698,7 @@ async def resultado_municipio(
     ciclo, padded, unpadded = _resolve_eleicao(ano, cargo_code, turno)
     uf_lower = uf.lower().strip()
 
-    # 2024 usa -u.json (unificado, com nomes), 2022 usa -v.json (votos, sem nomes)
+    # 2024+ usa -u.json (unificado, com nomes), 2022 usa -v.json (votos, sem nomes)
     suffix = "u" if ano >= 2024 else "v"
     base_url = (
         f"{RESULTADOS_CDN_BASE}/{ciclo}/{unpadded}/"
@@ -662,7 +736,7 @@ async def consultar_prestacao_contas(
 ) -> PrestaContas | None:
     """Get campaign account information for a candidate."""
     url = f"{PRESTADOR_URL}/consulta/{eleicao_id}/{ano}/{municipio}/{cargo}/90/90/{candidato_id}"
-    data = await _get(url)
+    data = await _get_divulga(url)
     if isinstance(data, dict):
         return _parse_presta_contas(data)
     return None

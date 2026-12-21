@@ -1,10 +1,10 @@
-"""Feature tse_redes_sociais — URLs de redes sociais de candidatos, 2018-2024.
+"""Feature tse_redes_sociais — URLs de redes sociais de candidatos, 2018-2026.
 
 URLs declaradas pelos candidatos no ato do registro (Instagram, Facebook,
 Twitter/X, Kwai, TikTok, site pessoal, etc.). Join com tse_candidatos via
 sq_candidato.
 
-Anos disponíveis: 2018, 2020, 2022, 2024 (TSE não publicou antes de 2018).
+Anos disponíveis: 2018, 2020, 2022, 2024, 2026 (TSE não publicou antes de 2018).
 
 Ativação: ``MCP_BRASIL_DATASETS=tse_redes_sociais``.
 """
@@ -17,7 +17,7 @@ DATASET_ID = "tse_redes_sociais"
 DATASET_TABLE = "redes_sociais"
 
 _BASE_URL = "https://cdn.tse.jus.br/estatistica/sead/odsele/consulta_cand"
-_ANOS = (2018, 2020, 2022, 2024)
+_ANOS = (2018, 2020, 2022, 2024, 2026)
 
 _SOURCES: tuple[tuple[str, str | None, str], ...] = tuple(
     (
@@ -33,10 +33,11 @@ DATASET_SPEC = DatasetSpec(
     url=_SOURCES[-1][0],
     table=DATASET_TABLE,
     ttl_days=30,
-    approx_size_mb=34,
-    source="TSE — Portal de Dados Abertos (rede_social_candidato, 2018-2024)",
+    approx_size_mb=37,
+    source="TSE — Portal de Dados Abertos (rede_social_candidato, 2018-2026)",
     description=(
-        "URLs de redes sociais declaradas por candidatos nas eleições 2018, 2020, 2022 e 2024."
+        "URLs de redes sociais declaradas por candidatos nas eleições "
+        "2018, 2020, 2022, 2024 e 2026."
     ),
     source_encoding="cp1252",
     csv_options={
@@ -56,7 +57,7 @@ DATASET_SPEC = DatasetSpec(
 FEATURE_META = FeatureMeta(
     name=DATASET_ID,
     description=(
-        "TSE redes sociais 2018-2024 — Instagram/Facebook/Twitter dos "
+        "TSE redes sociais 2018-2026 — Instagram/Facebook/Twitter dos "
         "candidatos com consulta SQL via DuckDB. Join com tse_candidatos "
         "via sq_candidato. Opt-in: MCP_BRASIL_DATASETS=tse_redes_sociais."
     ),

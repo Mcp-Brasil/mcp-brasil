@@ -1,7 +1,7 @@
 # Deploy Azure — Datasets com cache persistente
 
 Como rodar o mcp-brasil no Azure Container Apps com os datasets grandes
-(SIAPA, TSE 2014-2024) pré-carregados e persistidos entre restarts/scale.
+(SIAPA, TSE 2014-2026) pré-carregados e persistidos entre restarts/scale.
 
 ## Arquitetura
 

@@ -42,7 +42,7 @@ async def info_tse_redes_sociais(ctx: Context) -> str:
     await ctx.info("Consultando estado do cache TSE redes sociais...")
     st = await get_status(DATASET_SPEC)
     return (
-        "**TSE redes sociais 2018-2024 — cache**\n\n"
+        "**TSE redes sociais 2018-2026 — cache**\n\n"
         f"- Cached: {'sim' if st['cached'] else 'não'}\n"
         f"- Linhas: {format_number_br(st['row_count'], 0) if st['cached'] else '—'}\n"
         f"- Tamanho: {st['size_bytes'] / 1024 / 1024:.1f} MB\n"
@@ -97,7 +97,7 @@ async def redes_por_partido(
 
     Args:
         partido: Sigla.
-        ano: Ano eleitoral opcional (2018, 2020, 2022, 2024).
+        ano: Ano eleitoral opcional (2018, 2020, 2022, 2024, 2026).
         limite: Máx linhas no detalhe.
 
     Returns:

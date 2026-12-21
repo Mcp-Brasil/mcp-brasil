@@ -17,7 +17,7 @@ São 69 features ligadas, com 521 tools, 126 resources e 97 prompts, mais 5 meta
 ## O que o servidor faz
 
 - Expõe 521 tools em 69 features. A lista completa está em [Fontes de dados](#fontes-de-dados).
-- Baixa datasets grandes para um DuckDB local e responde com SQL: SIAPA (cerca de 813 mil imóveis da União), TSE de 2014 a 2024 (candidatos, bens, votação, redes sociais, FEFC), preços de combustíveis da ANP, Censo Escolar e ENEM do INEP, segurança pública do ISP-RJ, fundos da CVM, aeronaves, voos, pontualidade e tarifas da ANAC. Cada dataset só é ativado se estiver em `MCP_BRASIL_DATASETS`.
+- Baixa datasets grandes para um DuckDB local e responde com SQL: SIAPA (cerca de 813 mil imóveis da União), TSE de 2014 a 2026 (candidatos, bens, votação, redes sociais, FEFC), preços de combustíveis da ANP, Censo Escolar e ENEM do INEP, segurança pública do ISP-RJ, fundos da CVM, aeronaves, voos, pontualidade e tarifas da ANAC. Cada dataset só é ativado se estiver em `MCP_BRASIL_DATASETS`.
 - `planejar_consulta` monta um plano que combina várias APIs, por exemplo gastos de um deputado com as votações e proposições dele. Ela e `recomendar_tools` usam a API da Anthropic e precisam do extra `mcp-brasil[llm]` e de `ANTHROPIC_API_KEY`.
 - `executar_lote` roda várias consultas em paralelo numa chamada só.
 - Por padrão, a busca BM25 mostra ao cliente só as tools relevantes para a pergunta, em vez das 521.
@@ -313,11 +313,11 @@ Estas features baixam CSVs e ZIPs grandes (de 100 MB a 1,6 GB) para um DuckDB lo
 | Feature | Fonte | Período | Tools |
 |---------|-------|---------|:-----:|
 | `spu_siapa` | SPU: imóveis da União (SIAPA completo, 813 mil imóveis, dominiais e de uso especial) | snapshot de 2026 | 8 |  |
-| `tse_candidatos` | TSE: candidatos de todas as eleições (cerca de 4 milhões de registros) | 2014-2024 | 8 |  |
-| `tse_bens` | TSE: bens declarados por candidatos, com join por `sq_candidato` | 2014-2024 | 5 |  |
-| `tse_votacao` | TSE: votos por candidato, município e zona | 2014-2024 | 6 |  |
-| `tse_redes_sociais` | TSE: URLs de Instagram, Facebook e Twitter dos candidatos | 2018-2024 | 4 |  |
-| `tse_fefc` | TSE: Fundo Especial de Financiamento de Campanha (distribuição por partido e gênero) | 2020, 2024 | 4 |  |
+| `tse_candidatos` | TSE: candidatos de todas as eleições (cerca de 4 milhões de registros) | 2014-2026 | 8 |  |
+| `tse_bens` | TSE: bens declarados por candidatos, com join por `sq_candidato` | 2014-2026 | 5 |  |
+| `tse_votacao` | TSE: votos por candidato, município e zona | 2014-2026 | 6 |  |
+| `tse_redes_sociais` | TSE: URLs de Instagram, Facebook e Twitter dos candidatos | 2018-2026 | 4 |  |
+| `tse_fefc` | TSE: Fundo Especial de Financiamento de Campanha (distribuição por partido e gênero) | 2020-2026 | 4 |  |
 | `anp_precos` | ANP: preços semanais de combustíveis nos postos (gasolina, etanol, diesel, GNV, GLP) | 2024 inteiro | 7 |  |
 | `inep_censo_escolar` | INEP: Censo Escolar da Educação Básica (cerca de 180 mil escolas, infraestrutura, matrículas) | 2023 | 7 |  |
 | `inep_enem` | INEP: microdados do ENEM (cerca de 3,9 milhões de inscritos, notas, perfil socioeconômico) | 2023 | 6 |  |
@@ -413,7 +413,7 @@ A [referência de configuração](docs/reference/configuration.md) detalha os mo
 | [Claude.ai Web](docs/guide/claude-ai.md) | Uso no Claude.ai pelo navegador |
 | [Arquitetura](docs/concepts/architecture.md) | Como o projeto funciona por dentro |
 | [Catálogo de features](docs/reference/features.md) | Todas as features e tools |
-| [Datasets locais (DuckDB)](docs/guide/datasets.md) | SIAPA, TSE 2014-2024 e outros datasets via SQL local |
+| [Datasets locais (DuckDB)](docs/guide/datasets.md) | SIAPA, TSE 2014-2026 e outros datasets via SQL local |
 | [Smart tools](docs/reference/smart-tools.md) | Meta-tools: planejador, lote, descoberta |
 | [Adicionando features](docs/guide/adding-features.md) | Como contribuir com novas APIs |
 | [Configuração](docs/reference/configuration.md) | Variáveis de ambiente e opções |
@@ -467,7 +467,7 @@ src/mcp_brasil/
 │   └── ...
 ├── datasets/              # 15 features com cache local DuckDB (ativadas por env)
 │   ├── spu_siapa/         # SIAPA, 813 mil imóveis
-│   ├── tse_candidatos/    # Candidatos do TSE, 2014-2024
+│   ├── tse_candidatos/    # Candidatos do TSE, 2014-2026
 │   └── ...
 └── agentes/               # 1 feature de agente
     └── redator/

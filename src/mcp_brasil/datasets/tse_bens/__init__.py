@@ -1,4 +1,4 @@
-"""Feature tse_bens — bens declarados por candidatos, eleições 2014-2024.
+"""Feature tse_bens — bens declarados por candidatos, eleições 2014-2026.
 
 Agrupa ``bem_candidato_{ANO}`` de todos os anos eleitorais. Join key:
 ``sq_candidato`` (presente também em tse_candidatos).
@@ -14,7 +14,7 @@ DATASET_ID = "tse_bens"
 DATASET_TABLE = "bens_candidatos"
 
 _BASE_URL = "https://cdn.tse.jus.br/estatistica/sead/odsele/bem_candidato"
-_ANOS = (2014, 2016, 2018, 2020, 2022, 2024)
+_ANOS = (2014, 2016, 2018, 2020, 2022, 2024, 2026)
 
 _SOURCES: tuple[tuple[str, str | None, str], ...] = tuple(
     (
@@ -30,10 +30,10 @@ DATASET_SPEC = DatasetSpec(
     url=_SOURCES[-1][0],
     table=DATASET_TABLE,
     ttl_days=30,
-    approx_size_mb=205,
-    source="TSE — Portal de Dados Abertos (bem_candidato, 2014-2024)",
+    approx_size_mb=209,
+    source="TSE — Portal de Dados Abertos (bem_candidato, 2014-2026)",
     description=(
-        "Bens declarados por candidatos em todas as eleições 2014-2024 — "
+        "Bens declarados por candidatos em todas as eleições 2014-2026 — "
         "imóveis, veículos, ações, poupança. Join com tse_candidatos via sq_candidato."
     ),
     source_encoding="cp1252",
@@ -54,7 +54,7 @@ DATASET_SPEC = DatasetSpec(
 FEATURE_META = FeatureMeta(
     name=DATASET_ID,
     description=(
-        "TSE bens declarados 2014-2024 — histórico de patrimônio de candidatos "
+        "TSE bens declarados 2014-2026 — histórico de patrimônio de candidatos "
         "com consulta SQL via DuckDB. Join key: sq_candidato. "
         "Opt-in: MCP_BRASIL_DATASETS=tse_bens."
     ),
