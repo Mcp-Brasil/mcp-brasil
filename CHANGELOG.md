@@ -2,7 +2,9 @@
 
 Todas as mudanças notáveis do mcp-brasil estão documentadas neste arquivo.
 
-## [Unreleased]
+## [0.16.0] - 2026-12-21
+
+Eleições de 2026 no TSE e busca no STJ de volta.
 
 ### Features
 

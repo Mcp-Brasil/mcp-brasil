@@ -12,7 +12,7 @@ Servidor MCP para dados públicos brasileiros
 
 O mcp-brasil liga agentes de IA (Claude, GPT, Copilot e outros clientes MCP) a APIs e bases do governo brasileiro: economia, legislativo, transparência, judiciário, eleições, meio ambiente, saúde, educação, segurança pública, compras públicas, fiscal de estados e municípios, aviação e energia.
 
-São 69 features ligadas, com 522 tools, 126 resources e 97 prompts, mais 5 meta-tools no servidor raiz. Quatro features exigem chave de API (todas gratuitas) e 15 são datasets locais que só carregam quando ativados. As contagens saem do código com `scripts/contagens.py`.
+São 69 features ligadas, com 522 tools, 126 resources e 97 prompts, mais 5 meta-tools no servidor raiz. Quatro features exigem chave de API (todas gratuitas) e 15 são datasets locais que só carregam quando ativados.
 
 ## O que o servidor faz
 
@@ -156,7 +156,7 @@ Com o servidor conectado, pergunte em linguagem natural:
 
 ## Fontes de dados
 
-Contagens geradas do código na 0.15.2. A coluna Status fica vazia quando a fonte responde normalmente. Os motivos de cada status estão em [Fontes desligadas e instáveis](#fontes-desligadas-e-instáveis).
+Contagens geradas do código na 0.16.0. A coluna Status fica vazia quando a fonte responde normalmente. Os motivos de cada status estão em [Fontes desligadas e instáveis](#fontes-desligadas-e-instáveis).
 
 ### Economia e finanças
 
