@@ -21,6 +21,10 @@ class TestMarkdownTable:
         result = markdown_table(["A"], [])
         assert result == "Nenhum resultado encontrado."
 
+    def test_cell_with_line_break_or_pipe_stays_in_its_row(self) -> None:
+        result = markdown_table(["Objeto", "UF"], [["Compra de papel\r\nA4 | A3", "SP"]])
+        assert result.splitlines()[2:] == ["| Compra de papel A4 \\| A3 | SP |"]
+
     def test_single_column(self) -> None:
         result = markdown_table(["Estado"], [["SP"], ["RJ"]])
         assert "| Estado |" in result
