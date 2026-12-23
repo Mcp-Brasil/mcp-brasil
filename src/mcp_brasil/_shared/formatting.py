@@ -10,6 +10,11 @@ from collections.abc import Sequence
 from typing import Any
 
 
+def _table_cell(value: Any) -> str:
+    """Keep a value inside its cell: line breaks and pipes would split the row."""
+    return " ".join(str(value).splitlines()).replace("|", "\\|")
+
+
 def markdown_table(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
     """Format data as a Markdown table.
 
@@ -25,7 +30,7 @@ def markdown_table(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> str
 
     header_line = "| " + " | ".join(str(h) for h in headers) + " |"
     separator = "| " + " | ".join("---" for _ in headers) + " |"
-    body_lines = ["| " + " | ".join(str(v) for v in row) + " |" for row in rows]
+    body_lines = ["| " + " | ".join(_table_cell(v) for v in row) + " |" for row in rows]
 
     return "\n".join([header_line, separator, *body_lines])
 
