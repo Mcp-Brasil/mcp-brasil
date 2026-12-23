@@ -297,6 +297,16 @@ class TestConsultarOrgao:
         assert "Nenhum órgão encontrado" in result
 
     @pytest.mark.asyncio
+    async def test_accepts_alphanumeric_cnpj(self) -> None:
+        with patch(
+            f"{CLIENT_MODULE}.consultar_orgao",
+            new_callable=AsyncMock,
+            return_value=OrgaoResultado(total=0, orgaos=[]),
+        ) as mock:
+            await tools.consultar_orgao(cnpj="12.ABC.345/01DE-35", ctx=_mock_ctx())
+        mock.assert_awaited_once_with(cnpj="12ABC34501DE35")
+
+    @pytest.mark.asyncio
     async def test_invalid_cnpj_validation(self) -> None:
         ctx = _mock_ctx()
         result = await tools.consultar_orgao(cnpj="123", ctx=ctx)

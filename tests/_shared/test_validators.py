@@ -79,6 +79,14 @@ class TestValidateCNPJ:
     def test_invalid_cnpj_too_long(self) -> None:
         assert validate_cnpj("123456789012345") is False
 
+    @pytest.mark.parametrize("cnpj", ["12.ABC.345/01DE-35", "12ABC34501DE35", "12abc34501de35"])
+    def test_valid_alphanumeric_cnpj(self, cnpj: str) -> None:
+        assert validate_cnpj(cnpj) is True
+
+    @pytest.mark.parametrize("cnpj", ["12.ABC.345/01DE-36", "12ABC34501DE3A", "12ABC34501DE3"])
+    def test_invalid_alphanumeric_cnpj(self, cnpj: str) -> None:
+        assert validate_cnpj(cnpj) is False
+
     def test_another_valid_cnpj(self) -> None:
         assert validate_cnpj("00.394.460/0001-41") is True
 
@@ -86,6 +94,9 @@ class TestValidateCNPJ:
 class TestFormatCNPJ:
     def test_formats_digits(self) -> None:
         assert format_cnpj("11222333000181") == "11.222.333/0001-81"
+
+    def test_format_alphanumeric(self) -> None:
+        assert format_cnpj("12ABC34501DE35") == "12.ABC.345/01DE-35"
 
     def test_formats_already_formatted(self) -> None:
         assert format_cnpj("11.222.333/0001-81") == "11.222.333/0001-81"

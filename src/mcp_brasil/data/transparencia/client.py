@@ -27,12 +27,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import re
 from typing import Any
 
 from mcp_brasil._shared.formatting import parse_brl_number
 from mcp_brasil._shared.http_client import http_get, unexpected_response
 from mcp_brasil._shared.rate_limiter import RateLimiter
+from mcp_brasil._shared.validators import normalize_cnpj, validate_cnpj
 from mcp_brasil.exceptions import AuthError, HttpClientError
 
 from .constants import (
@@ -172,8 +172,8 @@ def _auth_headers() -> dict[str, str]:
 
 
 def _clean_cpf_cnpj(valor: str) -> str:
-    """Remove non-digit characters from CPF/CNPJ."""
-    return re.sub(r"\D", "", valor)
+    """Remove punctuation from CPF/CNPJ (an alphanumeric CNPJ keeps its letters)."""
+    return normalize_cnpj(valor)
 
 
 async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
@@ -623,7 +623,9 @@ async def buscar_sancoes_com_falhas(
         url = db["url"]
         is_digits = consulta.strip().replace(".", "").replace("-", "").replace("/", "").isdigit()
 
-        if is_digits:
+        # CNPJ alfanumérico só conta como documento com dígito verificador válido:
+        # sem isso, uma razão social poderia ser confundida com ele.
+        if is_digits or validate_cnpj(consulta):
             param_key = db["param_cpf_cnpj"]
             params: dict[str, Any] = {param_key: _clean_cpf_cnpj(consulta), "pagina": pagina}
         else:

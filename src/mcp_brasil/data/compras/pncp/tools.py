@@ -14,6 +14,7 @@ from __future__ import annotations
 from fastmcp import Context
 
 from mcp_brasil._shared.formatting import format_brl
+from mcp_brasil._shared.validators import normalize_cnpj
 
 from . import client
 from .constants import MODALIDADES
@@ -310,14 +311,14 @@ async def consultar_orgao(
     o campo orgao_cnpj nos resultados.
 
     Args:
-        cnpj: CNPJ do órgão contratante (14 dígitos, com ou sem formatação).
+        cnpj: CNPJ do órgão contratante (14 caracteres, com ou sem formatação).
 
     Returns:
         Dados cadastrais do órgão encontrado.
     """
-    cnpj_limpo = cnpj.replace(".", "").replace("/", "").replace("-", "").strip()
-    if not cnpj_limpo.isdigit() or len(cnpj_limpo) != 14:
-        return f"CNPJ inválido: '{cnpj}'. Informe 14 dígitos numéricos."
+    cnpj_limpo = normalize_cnpj(cnpj)
+    if len(cnpj_limpo) != 14 or not cnpj_limpo[-2:].isdigit():
+        return f"CNPJ inválido: '{cnpj}'. Informe os 14 caracteres do CNPJ."
 
     await ctx.info(f"Consultando órgão CNPJ {cnpj_limpo}...")
     resultado = await client.consultar_orgao(cnpj=cnpj_limpo)

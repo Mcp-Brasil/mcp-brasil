@@ -8,6 +8,7 @@ from fastmcp import Context
 
 from mcp_brasil._shared.datasets import executar_query, get_status, refresh_dataset
 from mcp_brasil._shared.formatting import format_brl, format_number_br, markdown_table
+from mcp_brasil._shared.validators import normalize_cnpj
 
 from . import DATASET_SPEC, DATASET_TABLE
 from .constants import COLUNAS_DISTINCT_PERMITIDAS
@@ -119,7 +120,7 @@ async def detalhe_fundo(ctx: Context, cnpj: str) -> str:
         "REPLACE(REPLACE(REPLACE(CNPJ_FUNDO, '.', ''), '/', ''), '-', '') = ? "
         "LIMIT 1"
     )
-    clean = "".join(ch for ch in cnpj if ch.isdigit())
+    clean = normalize_cnpj(cnpj)
     rows = await executar_query(DATASET_SPEC, sql, [cnpj, clean])
     if not rows:
         return f"Fundo '{cnpj}' não encontrado."
