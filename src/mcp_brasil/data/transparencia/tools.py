@@ -11,23 +11,24 @@ import re
 
 from mcp_brasil._shared.formatting import format_brl, markdown_table, truncate_list
 from mcp_brasil._shared.http_client import retry_hint
-from mcp_brasil._shared.validators import validate_cnpj, validate_cpf
+from mcp_brasil._shared.validators import normalize_cnpj, validate_cnpj, validate_cpf
 from mcp_brasil.exceptions import HttpClientError
 
 from . import client
 from .constants import DEFAULT_PAGE_SIZE, SANCOES_DATABASES
 
 _NON_DIGITS_RE = re.compile(r"\D")
+_CNPJ_FORMATADO_RE = re.compile(r"[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}/[0-9A-Z]{4}-[0-9]{2}")
 _HTTP_STATUS_RE = re.compile(r"^HTTP (\d{3})\b(?:\s+from\s+\S+?:\s*(.*))?", re.DOTALL)
 
 
 def _validate_cnpj_param(cnpj: str) -> str | None:
     """Return a PT-BR validation error message if *cnpj* is invalid, else None."""
-    digits = _NON_DIGITS_RE.sub("", cnpj)
-    if len(digits) != 14:
+    chars = normalize_cnpj(cnpj)
+    if len(chars) != 14:
         return (
             f"CNPJ inválido: '{cnpj}'. "
-            f"O CNPJ deve conter exatamente 14 dígitos (recebido: {len(digits)})."
+            f"O CNPJ deve conter exatamente 14 caracteres (recebido: {len(chars)})."
         )
     if not validate_cnpj(cnpj):
         return (
@@ -54,15 +55,15 @@ def _validate_cpf_param(cpf: str) -> str | None:
 
 
 def _validate_cpf_or_cnpj_param(cpf_cnpj: str) -> str | None:
-    """Validate a value that must be either an 11-digit CPF or a 14-digit CNPJ."""
-    digits = _NON_DIGITS_RE.sub("", cpf_cnpj)
-    if len(digits) == 11:
-        return _validate_cpf_param(cpf_cnpj)
-    if len(digits) == 14:
+    """Validate a value that must be either an 11-digit CPF or a 14-character CNPJ."""
+    # CNPJ antes do CPF: um CNPJ com três letras também tem 11 dígitos
+    if len(normalize_cnpj(cpf_cnpj)) == 14:
         return _validate_cnpj_param(cpf_cnpj)
+    if len(_NON_DIGITS_RE.sub("", cpf_cnpj)) == 11:
+        return _validate_cpf_param(cpf_cnpj)
     return (
         f"CPF ou CNPJ inválido: '{cpf_cnpj}'. "
-        "Informe um CPF válido (11 dígitos) ou CNPJ válido (14 dígitos)."
+        "Informe um CPF válido (11 dígitos) ou CNPJ válido (14 caracteres)."
     )
 
 
@@ -402,11 +403,10 @@ async def buscar_sancoes(
         Sanções encontradas agrupadas por base.
     """
     stripped = consulta.strip().replace(".", "").replace("-", "").replace("/", "")
-    if (
-        stripped.isdigit()
-        and len(stripped) in (11, 14)
-        and (err := _validate_cpf_or_cnpj_param(consulta))
-    ):
+    eh_documento = (stripped.isdigit() and len(stripped) in (11, 14)) or (
+        _CNPJ_FORMATADO_RE.fullmatch(consulta.strip().upper())
+    )
+    if eh_documento and (err := _validate_cpf_or_cnpj_param(consulta)):
         return err
 
     try:

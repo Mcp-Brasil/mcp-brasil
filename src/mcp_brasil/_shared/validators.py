@@ -71,10 +71,16 @@ def format_cpf(cpf: str) -> str:
 
 _CNPJ_WEIGHTS_1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
 _CNPJ_WEIGHTS_2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+_CNPJ_RE = re.compile(r"[0-9A-Z]{12}[0-9]{2}")
+
+
+def normalize_cnpj(cnpj: str) -> str:
+    """Strip punctuation and uppercase, keeping the letters of an alphanumeric CNPJ."""
+    return re.sub(r"[^0-9A-Z]", "", cnpj.upper())
 
 
 def validate_cnpj(cnpj: str) -> bool:
-    """Validate a CNPJ using the check-digit algorithm.
+    """Validate a numeric or alphanumeric CNPJ using the check-digit algorithm.
 
     Args:
         cnpj: CNPJ string (with or without formatting).
@@ -82,31 +88,34 @@ def validate_cnpj(cnpj: str) -> bool:
     Returns:
         True if valid, False otherwise.
     """
-    digits = _only_digits(cnpj)
-    if len(digits) != 14:
+    digits = normalize_cnpj(cnpj)
+    if not _CNPJ_RE.fullmatch(digits):
         return False
     if digits == digits[0] * 14:
         return False
 
+    # Receita Federal: each character is worth its ASCII code minus 48 ("0" = 0, "A" = 17)
+    values = [ord(char) - 48 for char in digits]
+
     # First check digit
-    total = sum(int(digits[i]) * _CNPJ_WEIGHTS_1[i] for i in range(12))
+    total = sum(values[i] * _CNPJ_WEIGHTS_1[i] for i in range(12))
     remainder = total % 11
     d1 = 0 if remainder < 2 else 11 - remainder
-    if int(digits[12]) != d1:
+    if values[12] != d1:
         return False
 
     # Second check digit
-    total = sum(int(digits[i]) * _CNPJ_WEIGHTS_2[i] for i in range(13))
+    total = sum(values[i] * _CNPJ_WEIGHTS_2[i] for i in range(13))
     remainder = total % 11
     d2 = 0 if remainder < 2 else 11 - remainder
-    return int(digits[13]) == d2
+    return values[13] == d2
 
 
 def format_cnpj(cnpj: str) -> str:
     """Format a CNPJ string as XX.XXX.XXX/XXXX-XX.
 
     Args:
-        cnpj: CNPJ digits (with or without formatting).
+        cnpj: CNPJ characters (with or without formatting).
 
     Returns:
         Formatted CNPJ string.
@@ -114,7 +123,7 @@ def format_cnpj(cnpj: str) -> str:
     Raises:
         ValueError: If CNPJ does not have exactly 14 digits.
     """
-    digits = _only_digits(cnpj)
+    digits = normalize_cnpj(cnpj)
     if len(digits) != 14:
         raise ValueError(f"CNPJ must have 14 digits, got {len(digits)}")
     return f"{digits[:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:]}"

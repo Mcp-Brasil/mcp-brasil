@@ -497,6 +497,26 @@ class TestBuscarSancoes:
 
     @pytest.mark.asyncio
     @respx.mock
+    @pytest.mark.parametrize(
+        ("consulta", "param", "valor"),
+        [
+            ("12.ABC.345/01DE-35", "codigoSancionado", "12ABC34501DE35"),
+            ("12ABC34501DE35", "codigoSancionado", "12ABC34501DE35"),
+            ("CONSTRUTORA 2025", "nomeSancionado", "CONSTRUTORA 2025"),
+        ],
+    )
+    async def test_alphanumeric_cnpj_is_not_searched_as_name(
+        self, consulta: str, param: str, valor: str
+    ) -> None:
+        route = respx.get(SANCOES_DATABASES["ceis"]["url"]).mock(
+            return_value=httpx.Response(200, json=[])
+        )
+        await client.buscar_sancoes(consulta, bases=["ceis"])
+        params = dict(route.calls.last.request.url.params)
+        assert params == {param: valor, "pagina": "1"}
+
+    @pytest.mark.asyncio
+    @respx.mock
     async def test_all_bases_parallel(self) -> None:
         for db in SANCOES_DATABASES.values():
             respx.get(db["url"]).mock(return_value=httpx.Response(200, json=[]))

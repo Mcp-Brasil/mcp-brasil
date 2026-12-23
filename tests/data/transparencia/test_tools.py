@@ -90,6 +90,13 @@ class TestBuscarContratos:
         assert "Dígitos verificadores inválidos" in result
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("cnpj", ["12.ABC.345/01DE-35", "12.ABC.345/0001-88"])
+    async def test_accepts_alphanumeric_cnpj(self, cnpj: str) -> None:
+        with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock, return_value=[]) as mock:
+            await tools.buscar_contratos(cnpj)
+        mock.assert_awaited_once_with(cnpj, 1)
+
+    @pytest.mark.asyncio
     async def test_rejects_invalid_cpf_check_digits_before_api(self) -> None:
         with patch(f"{MODULE}.buscar_contratos", new_callable=AsyncMock) as mock:
             result = await tools.buscar_contratos(INVALID_CPF_CHECK)
@@ -367,6 +374,13 @@ class TestBuscarSancoes:
             result = await tools.buscar_sancoes(VALID_CNPJ)
         assert "Nenhuma sanção" in result
         assert "falha da fonte" not in result
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_alphanumeric_cnpj_before_api(self) -> None:
+        with patch(f"{MODULE}.buscar_sancoes_com_falhas", new_callable=AsyncMock) as mock:
+            result = await tools.buscar_sancoes("12.ABC.345/01DE-36")
+        mock.assert_not_called()
+        assert "CNPJ inválido" in result
 
     @pytest.mark.asyncio
     async def test_partial_failure_warns_about_failed_base(self) -> None:
