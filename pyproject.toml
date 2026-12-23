@@ -55,6 +55,8 @@ dependencies = [
     "lxml>=5.0",
     "duckdb>=1.1",
     "openpyxl>=3.1.5",
+    # Windows não tem base de fusos do sistema: sem isto, zoneinfo falha e o diario_oficial some
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.urls]
