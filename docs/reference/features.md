@@ -361,6 +361,10 @@ Estacoes hidrologicas, telemetria (chuva, vazao, nivel), reservatorios.
 
 ### `tabua_mares` — Tabua de Mares (7 tools)
 
+As seis tools de portos e tabuas aceitam `ano` (inteiro opcional, a partir de 2024,
+conforme disponibilidade da API). Use o mesmo ano ao listar portos e consultar
+mares. Sem o parametro, a API usa o ano atual. Listar estados nao depende do ano.
+
 Previsao de mares para portos do litoral brasileiro.
 
 | Tool | Descricao |

@@ -30,36 +30,38 @@ async def listar_estados_costeiros(ctx: Context) -> str:
     return markdown_table(["Sigla", "Estado"], rows)
 
 
-async def listar_portos(estado: str, ctx: Context) -> str:
+async def listar_portos(estado: str, ctx: Context, ano: int | None = None) -> str:
     """Lista todos os portos disponíveis em um estado costeiro.
 
     Use esta tool para descobrir os portos de um estado antes de consultar a tábua de marés.
 
     Args:
         estado: Sigla do estado em minúsculo (ex: pb, rj, sp, sc).
+        ano: Ano opcional (desde 2024, conforme disponibilidade). Se omitido, ano atual da API.
 
     Returns:
         Tabela com ID, nome do porto e instituição coletora de dados.
     """
     await ctx.info(f"Buscando portos de {estado.upper()}...")
-    portos = await client.listar_portos_estado(estado)
+    portos = await client.listar_portos_estado(estado, ano=ano)
     rows = [(str(p.id), p.harbor_name, str(p.year), p.data_collection_institution) for p in portos]
     return markdown_table(["ID", "Porto", "Ano", "Instituição"], rows)
 
 
-async def buscar_portos(ids: list[str], ctx: Context) -> str:
+async def buscar_portos(ids: list[str], ctx: Context, ano: int | None = None) -> str:
     """Busca informações detalhadas de portos específicos pelo ID.
 
     Retorna dados como localização geográfica, fuso horário e nível médio do mar.
 
     Args:
         ids: Lista de IDs de portos (ex: ['pb01', 'al01', 'rj02']).
+        ano: Ano opcional (desde 2024, conforme disponibilidade). Se omitido, ano atual da API.
 
     Returns:
         Detalhes de cada porto encontrado.
     """
     await ctx.info(f"Buscando detalhes dos portos: {', '.join(ids)}...")
-    portos = await client.buscar_portos(ids)
+    portos = await client.buscar_portos(ids, ano=ano)
     lines: list[str] = []
     for p in portos:
         lines.append(f"## {p.harbor_name}")
@@ -80,22 +82,24 @@ async def consultar_tabua_mare(
     mes: int,
     dias: str,
     ctx: Context,
+    ano: int | None = None,
 ) -> str:
     """Consulta a tábua de marés de um porto para dias específicos de um mês.
 
     Retorna os horários e níveis de maré alta e baixa para cada dia solicitado.
-    Use listar_portos primeiro para descobrir o ID do porto desejado.
+    Use listar_portos primeiro para descobrir o ID do porto desejado, com o mesmo ano.
 
     Args:
         porto_id: ID do porto (ex: 'pb01', 'al01').
         mes: Mês desejado (1-12).
         dias: Dias no formato '1,2,3' ou '1,5-13' (dias específicos e/ou intervalos).
+        ano: Ano opcional (desde 2024, conforme disponibilidade). Se omitido, ano atual da API.
 
     Returns:
         Tábua de marés formatada com horários e níveis.
     """
     await ctx.info(f"Consultando tábua de marés do porto {porto_id}, mês {mes}...")
-    tabuas = await client.consultar_tabua_mare(porto_id, mes, dias)
+    tabuas = await client.consultar_tabua_mare(porto_id, mes, dias, ano=ano)
     if not tabuas:
         return "Nenhum dado de maré encontrado para os parâmetros informados."
 
@@ -120,6 +124,7 @@ async def porto_mais_proximo(
     lat: float,
     lng: float,
     ctx: Context,
+    ano: int | None = None,
 ) -> str:
     """Encontra o porto mais próximo de uma coordenada dentro de um estado.
 
@@ -129,12 +134,13 @@ async def porto_mais_proximo(
         estado: Sigla do estado (ex: pb, rj, sp).
         lat: Latitude (ex: -7.11509).
         lng: Longitude (ex: -34.864).
+        ano: Ano opcional (desde 2024, conforme disponibilidade). Se omitido, ano atual da API.
 
     Returns:
         Dados do porto mais próximo.
     """
     await ctx.info(f"Buscando porto mais próximo em {estado.upper()}...")
-    portos = await client.porto_mais_proximo(estado, lat, lng)
+    portos = await client.porto_mais_proximo(estado, lat, lng, ano=ano)
     if not portos:
         return "Nenhum porto encontrado próximo às coordenadas informadas."
     p = portos[0]
@@ -152,7 +158,9 @@ async def porto_mais_proximo(
     return "\n".join(lines)
 
 
-async def porto_mais_proximo_geral(lat: float, lng: float, ctx: Context) -> str:
+async def porto_mais_proximo_geral(
+    lat: float, lng: float, ctx: Context, ano: int | None = None
+) -> str:
     """Encontra o porto mais próximo de uma coordenada, independente do estado.
 
     Use esta tool quando não souber o estado do usuário, apenas as coordenadas.
@@ -160,12 +168,13 @@ async def porto_mais_proximo_geral(lat: float, lng: float, ctx: Context) -> str:
     Args:
         lat: Latitude (ex: -7.11509).
         lng: Longitude (ex: -34.864).
+        ano: Ano opcional (desde 2024, conforme disponibilidade). Se omitido, ano atual da API.
 
     Returns:
         Dados do porto mais próximo.
     """
     await ctx.info("Buscando porto mais próximo (qualquer estado)...")
-    portos = await client.porto_mais_proximo_geral(lat, lng)
+    portos = await client.porto_mais_proximo_geral(lat, lng, ano=ano)
     if not portos:
         return "Nenhum porto encontrado próximo às coordenadas informadas."
     p = portos[0]
@@ -190,6 +199,7 @@ async def tabua_mare_por_geolocalizacao(
     mes: int,
     dias: str,
     ctx: Context,
+    ano: int | None = None,
 ) -> str:
     """Obtém a tábua de marés do porto mais próximo usando coordenadas geográficas.
 
@@ -202,12 +212,13 @@ async def tabua_mare_por_geolocalizacao(
         estado: Sigla do estado (ex: pb, rj, sp).
         mes: Mês desejado (1-12).
         dias: Dias no formato '1,2,3' ou '1,5-13' (dias específicos e/ou intervalos).
+        ano: Ano opcional (desde 2024, conforme disponibilidade). Se omitido, ano atual da API.
 
     Returns:
         Tábua de marés do porto mais próximo.
     """
     await ctx.info(f"Consultando marés por geolocalização ({lat}, {lng})...")
-    tabuas = await client.tabua_mare_por_geolocalizacao(lat, lng, estado, mes, dias)
+    tabuas = await client.tabua_mare_por_geolocalizacao(lat, lng, estado, mes, dias, ano=ano)
     if not tabuas:
         return "Nenhum dado de maré encontrado para as coordenadas informadas."
 
