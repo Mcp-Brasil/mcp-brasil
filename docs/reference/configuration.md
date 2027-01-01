@@ -87,7 +87,9 @@ Configure: `ANTHROPIC_API_KEY=sua-chave`
 }
 ```
 
-### VS Code / Cursor
+### VS Code
+
+Crie `.vscode/mcp.json` na raiz do projeto.
 
 ```json
 {
@@ -103,6 +105,11 @@ Configure: `ANTHROPIC_API_KEY=sua-chave`
   }
 }
 ```
+
+### Cursor
+
+Use `.cursor/mcp.json` na raiz do projeto ou `~/.cursor/mcp.json` para todos os projetos.
+Adicione `mcp-brasil` à chave `mcpServers`, como no [exemplo do Claude Desktop](#claude-desktop).
 
 ### Claude Code
 

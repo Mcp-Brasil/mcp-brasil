@@ -35,9 +35,9 @@ Adicione ao `claude_desktop_config.json`:
 
 > As chaves sao opcionais — sem elas, as 24 APIs restantes funcionam normalmente.
 
-### VS Code / Cursor
+### VS Code
 
-Crie `.vscode/mcp.json` na raiz do projeto:
+Crie `.vscode/mcp.json` na raiz do projeto.
 
 ```json
 {
@@ -53,6 +53,11 @@ Crie `.vscode/mcp.json` na raiz do projeto:
   }
 }
 ```
+
+### Cursor
+
+Use `.cursor/mcp.json` na raiz do projeto ou `~/.cursor/mcp.json` para todos os projetos.
+Adicione `mcp-brasil` à chave `mcpServers`, como no [exemplo do Claude Desktop](#claude-desktop).
 
 ### Claude Code
 
